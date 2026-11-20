@@ -173,6 +173,8 @@ export global AppState {
     in property <string> link-ticket;
     in property <[PendingLinkRow]> link-pending;
     in property <bool> link-restart-needed: false;
+    // A restart of the background service is under way (UI-local: never part of the synced state).
+    in property <bool> service-restarting: false;
     in-out property <int> event-filter: 0;   // 0 all, 1 unresolved, 2 critical
     in property <int> unresolved-events: 0;
     in property <int> critical-count: 0;
@@ -202,6 +204,7 @@ export global AppState {
     callback accept-invite(string, string) -> bool;          // conversation, pasted group state
     callback decline-invite(string);
     callback resolve-event(string);
+    callback restart-service();
     callback link-open-offer() -> bool;
     callback link-approve(string, bool);        // device id, share my contacts
     callback link-reject(string);

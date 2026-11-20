@@ -177,3 +177,22 @@ fn a_joined_device_is_told_to_restart_on_every_page() {
     assert!(h.app().get_link_restart_needed());
     assert_drawn(&h.shot("joined-restart-banner"));
 }
+
+#[test]
+fn the_restart_button_is_drawn_in_the_banner_and_changes_while_restarting() {
+    let h = Harness::new(1180, 760);
+    populate(&h.hub);
+    h.hub.update(|s| s.link.restart_needed = true);
+    h.flush();
+    assert!(!h.app().get_service_restarting());
+    let idle = h.shot("restart-banner-with-button");
+    assert_drawn(&idle);
+    h.app().set_service_restarting(true);
+    let busy = h.shot("restart-banner-restarting");
+    assert_drawn(&busy);
+    assert_ne!(
+        idle.as_raw(),
+        busy.as_raw(),
+        "the button must look different while restarting"
+    );
+}

@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 siar-protocol = { path = "../crates/siar-protocol" }
 siar-runtime = { path = "../crates/siar-runtime" }
+siar-capability = { path = "../crates/siar-capability" }
 
 [[bin]]
 name = "decode_frame"
@@ -29,6 +30,13 @@ bench = false
 [[bin]]
 name = "ipc_frame"
 path = "fuzz_targets/ipc_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "capability_decode"
+path = "fuzz_targets/capability_decode.rs"
 test = false
 doc = false
 bench = false

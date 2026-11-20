@@ -380,6 +380,25 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
         });
     }
 
+    // ---- restarting the background service ---------------------------------------------
+    {
+        let hub = hub.clone();
+        app.on_restart_service(move || {
+            use slint::ComponentHandle;
+            // UI thread. The flag is the single guard against a double click.
+            let Some(window) = hub.0.window.upgrade() else {
+                return;
+            };
+            let state = window.global::<AppState>();
+            if state.get_service_restarting() {
+                return;
+            }
+            state.set_service_restarting(true);
+            let done_hub = hub.clone();
+            (hub.0.restart_service)(Box::new(move |r| done_hub.finish_restart(r)));
+        });
+    }
+
     // ---- linking another device --------------------------------------------------------
     {
         let hub = hub.clone();

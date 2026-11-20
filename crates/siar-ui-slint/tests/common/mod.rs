@@ -8,7 +8,9 @@ use siar_domain::{
     AccountId, AttachmentReference, BlobSize, ConversationId, DeliveryState, DeviceId, MediaType,
     MessageContent, MessageId, MessageText,
 };
-use siar_ui_slint::{ContactSafety, SiarUi, UiHub, UiOptions, UiSettings, VerificationState};
+use siar_ui_slint::{
+    ContactSafety, RestartDone, SiarUi, UiHub, UiOptions, UiSettings, VerificationState,
+};
 use siar_ui_state::{
     AppCommand, ConversationKind, ConversationSummary, DeviceKind, DeviceSecurityFlag,
     DeviceSecurityView, DeviceTrustState, GroupSummary, NetworkState, PendingInvite, SavedContact,
@@ -31,6 +33,9 @@ pub struct Harness {
     pub hub: UiHub,
     pub rx: mpsc::Receiver<AppCommand>,
     pub saved_settings: Arc<Mutex<Vec<UiSettings>>>,
+    /// Restart requests the host has been asked to carry out; a test completes
+    /// one by taking it and calling it with the outcome.
+    pub restarts: Arc<Mutex<Vec<RestartDone>>>,
     window: Rc<MinimalSoftwareWindow>,
     size: (u32, u32),
 }
@@ -58,11 +63,14 @@ impl Harness {
         let (tx, rx) = mpsc::channel(64);
         let saved = Arc::new(Mutex::new(Vec::new()));
         let sink = saved.clone();
+        let restarts: Arc<Mutex<Vec<RestartDone>>> = Arc::new(Mutex::new(Vec::new()));
+        let restart_log = restarts.clone();
         let ui = SiarUi::new(
             UiOptions {
                 settings: UiSettings::default(),
                 validate_ticket: Arc::new(validator),
                 on_settings_changed: Arc::new(move |s| sink.lock().unwrap().push(s)),
+                restart_service: Arc::new(move |done| restart_log.lock().unwrap().push(done)),
             },
             tx,
         )
@@ -74,6 +82,7 @@ impl Harness {
             hub,
             rx,
             saved_settings: saved,
+            restarts,
             window,
             size: (width, height),
         }

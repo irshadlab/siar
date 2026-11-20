@@ -186,12 +186,19 @@ component LinkRestartBanner inherits Rectangle {
         }
         Text {
             horizontal-stretch: 1;
-            text: "This device joined your account. Close Siar completely and open it again to finish — until then it still uses its old identity, so don’t start new chats.";
+            text: "This device joined your account. Restart Siar to finish — until then it still uses its old identity, so don’t start new chats.";
             color: Theme.text-inverse;
             font-size: Theme.ty-body-md;
             font-weight: 700;
             wrap: word-wrap;
             vertical-alignment: center;
+        }
+        Button {
+            text: AppState.service-restarting ? "Restarting…" : "Restart now";
+            kind: "inverse";
+            enabled: !AppState.service-restarting;
+            y: (parent.height - self.height) / 2;
+            clicked => { AppState.restart-service(); }
         }
     }
 }

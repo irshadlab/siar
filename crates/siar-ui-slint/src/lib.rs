@@ -31,7 +31,7 @@ mod ui {
     slint::include_modules!();
 }
 
-pub use hub::{SettingsSink, TicketValidator, UiHub};
+pub use hub::{RestartDone, RestartHandler, SettingsSink, TicketValidator, UiHub};
 pub use settings::{DensityChoice, ThemeChoice, UiSettings};
 pub use siar_ui_model::slices::{
     ContactSafety, EventView, HistoryPaging, LocalIdentity, Notice, NoticeLevel, Slices,
@@ -54,6 +54,8 @@ pub struct UiOptions {
     pub validate_ticket: TicketValidator,
     /// Persist appearance settings (called on the UI thread).
     pub on_settings_changed: SettingsSink,
+    /// Restart the background service (the "Restart now" button).
+    pub restart_service: RestartHandler,
 }
 
 impl UiOptions {
@@ -69,6 +71,7 @@ impl UiOptions {
                 }
             }),
             on_settings_changed: Arc::new(|_| {}),
+            restart_service: Arc::new(|done| done(Ok(()))),
         }
     }
 }
@@ -101,6 +104,7 @@ impl SiarUi {
             commands,
             options.validate_ticket,
             options.on_settings_changed,
+            options.restart_service,
         );
         bridge::install(&window, &hub);
         Self { window, hub }

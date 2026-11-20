@@ -114,10 +114,9 @@ impl VerifiedPeerSnapshot {
         if wire.version != WIRE_VERSION {
             return Err(SnapshotError::UnsupportedVersion);
         }
-        let mut set = CapabilitySet::new();
-        for d in wire.descriptors {
-            set.insert(d).map_err(|_| SnapshotError::InvalidSet)?;
-        }
+        // Duplicates are rejected, not "last wins" (§127).
+        let set = CapabilitySet::from_descriptors(wire.descriptors)
+            .map_err(|_| SnapshotError::InvalidSet)?;
         let hash = CapabilitySetHash::of(&set);
         if hash.as_bytes() != &wire.hash {
             return Err(SnapshotError::HashMismatch);

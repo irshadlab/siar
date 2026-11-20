@@ -72,6 +72,10 @@ pub struct CapabilityDefinition {
     pub security_class: SecurityClass,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("capability {0:?} is already registered")]
+pub struct AlreadyRegistered(pub CapabilityId);
+
 /// §69: "Some capabilities depend on others" — e.g.
 /// `files.parallel_chunks requires files.chunking`. Modeled here as
 /// one dependency edge (`capability` requires the single `requires`
@@ -107,8 +111,24 @@ impl CapabilityRegistry {
         Self::default()
     }
 
+    /// Registers or *replaces* a definition. For a crate's own, trusted
+    /// registry; anything coming from a plugin or third party must use
+    /// [`Self::try_register`] (§119).
     pub fn register(&mut self, definition: CapabilityDefinition) {
         self.definitions.insert(definition.id, definition);
+    }
+
+    /// §119 "Plugins must not overwrite existing IDs": refuses an id that is
+    /// already defined, leaving the existing definition untouched.
+    pub fn try_register(
+        &mut self,
+        definition: CapabilityDefinition,
+    ) -> Result<(), AlreadyRegistered> {
+        if self.definitions.contains_key(&definition.id) {
+            return Err(AlreadyRegistered(definition.id));
+        }
+        self.definitions.insert(definition.id, definition);
+        Ok(())
     }
 
     pub fn register_dependency(&mut self, dependency: CapabilityDependency) {
@@ -125,6 +145,51 @@ impl CapabilityRegistry {
     /// §69's dependency-consistency rejection. Negotiation-time
     /// concerns (intersection, version negotiation, security-floor
     /// enforcement) are deliberately not attempted here.
+    /// §127 "cyclic dependency": the first capability found on a dependency
+    /// cycle, if any. `validate` is a single pass over presence and so cannot
+    /// loop, but a cycle (`a` needs `b`, `b` needs `a`) is a registration
+    /// mistake no peer set can satisfy one-sidedly; an extension should assert
+    /// this is `None` when it builds its registry.
+    pub fn dependency_cycle(&self) -> Option<CapabilityId> {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut edges: BTreeMap<CapabilityId, Vec<CapabilityId>> = BTreeMap::new();
+        for d in &self.dependencies {
+            edges.entry(d.capability).or_default().push(d.requires);
+        }
+        // Iterative three-colour DFS: no recursion, so a hostile registry
+        // cannot overflow the stack.
+        let mut done: BTreeSet<CapabilityId> = BTreeSet::new();
+        for &start in edges.keys() {
+            if done.contains(&start) {
+                continue;
+            }
+            let mut on_path: BTreeSet<CapabilityId> = BTreeSet::new();
+            let mut stack: Vec<(CapabilityId, usize)> = vec![(start, 0)];
+            on_path.insert(start);
+            while let Some(&(node, i)) = stack.last() {
+                let next = edges.get(&node).and_then(|v| v.get(i)).copied();
+                match next {
+                    None => {
+                        on_path.remove(&node);
+                        done.insert(node);
+                        stack.pop();
+                    }
+                    Some(n) => {
+                        stack.last_mut().expect("non-empty").1 += 1;
+                        if on_path.contains(&n) {
+                            return Some(n);
+                        }
+                        if !done.contains(&n) {
+                            on_path.insert(n);
+                            stack.push((n, 0));
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+
     pub fn validate(&self, set: &CapabilitySet) -> Result<(), CapabilityNegotiationError> {
         for descriptor in set.iter() {
             // §68: "If remote marks: unknown critical capability

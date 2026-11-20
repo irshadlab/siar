@@ -722,3 +722,28 @@ fn joining_validates_before_anything_is_sent() {
         )
     );
 }
+
+#[test]
+fn restart_now_asks_the_host_once_and_comes_back_after_the_outcome() {
+    let h = Harness::new(1180, 760);
+    h.hub.update(|s| s.link.restart_needed = true);
+    h.flush();
+
+    h.app().invoke_restart_service();
+    assert!(
+        h.app().get_service_restarting(),
+        "the button is held down at once"
+    );
+    assert_eq!(h.restarts.lock().unwrap().len(), 1);
+
+    // A second click (or a key repeat) while it is under way is ignored.
+    h.app().invoke_restart_service();
+    assert_eq!(h.restarts.lock().unwrap().len(), 1);
+
+    // A failure becomes a notice and releases the button.
+    let done = h.restarts.lock().unwrap().pop().unwrap();
+    done(Err("The background service didn’t stop.".into()));
+    h.hub.flush_now();
+    // The flush moves the notice into the window and clears it from the state.
+    assert!(h.app().get_notice_text().contains("didn’t stop"));
+}

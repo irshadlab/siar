@@ -30,7 +30,7 @@ Legend:
 | 04 | siar-event-log | ✅ Substantial | Fuzz target needs nightly; no criterion benchmarks; domain `ReplicationAuthorizer`/`PayloadSealer`; outbox migration. | [`04-offline-event-log-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/04-offline-event-log-architecture.md) |
 | 05 | siar-blob-manifest | 🟡 Substantial | ~38 sections open/deferred (unsolicited push, background quota sync). | [`05-robust-file-blob-subsystem-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/05-robust-file-blob-subsystem-architecture.md) |
 | 06 | siar-dtn-bundle | 🟡 ~83/192 | ~109 sections remaining (encounter protocol, routing integration, store quota reservation wiring). | [`06-dtn-store-carry-forward-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/06-dtn-store-carry-forward-architecture.md) |
-| 07 | siar-capability | 🟡 ~122/164 | Remaining: §1-3 overview, 77, 80-81 (DTN/files wiring in their crates), 99, and §122-164 (testing matrix, phases, DoD). Done recently: §71, 79, 82-83, 87-88, 115-117 (plans only; the engines in Parts 03/05/06 still have to consume them). | [`07-capability-negotiation-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/07-capability-negotiation-architecture.md) |
+| 07 | siar-capability | 🟡 ~131/164 | Remaining: §1-3 overview, 77, 80-81 (DTN/files wiring in their crates), 99, 129-161 (performance/diagnostics/integration sections), and the 4 partial §162 items (see `definition_of_done`: route-engine wiring, UI adapter wiring, plugin-permission gate, interop suite). Done recently: §71, 79, 82-83, 87-88, 115-117 (plans only), 119 (`try_register`), 122-128 (matrix/golden/downgrade/malformed/large-set tests, fuzz entry), 162 audit (16/20). | [`07-capability-negotiation-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/07-capability-negotiation-architecture.md) |
 | 08 | siar-resource-limits | ✅ ~192/193 | Remaining: wiring public facade (`ResourceRuntime`) into daemon runtime coordinator; prose §1-2, 186, 190, 192-193. | [`08-resource-limits-backpressure-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/08-resource-limits-backpressure-architecture.md) |
 | 09 | siar-crash-recovery | ✅ 186/186 | Remaining: wiring recovery coordinator into node runtime (`siar-runtime`). | [`09-crash-recovery-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/09-crash-recovery-architecture.md) |
 
@@ -147,7 +147,7 @@ Full completed detail lives in [`ui-ux-02-desktop-dioxus-app-shell-navigation-wi
   - Group unread counts are not persisted across restarts (in-session only).
   - Member removal UI action is not wired.
 - **Window ⇄ Daemon Controls**:
-  - No in-app "Restart Now" button (desktop window cannot restart its background daemon).
+  - ~~No in-app "Restart Now" button~~ — added (banner + Devices card; `siar-ui-sync::restart_daemon`). Verified headlessly; the live shutdown→respawn path still needs a manual run, and Windows/macOS are untested.
   - Network "Online" indicator reflects local transport endpoint binding, not probed internet/relay reachability.
 - **Build / Packaging Toolchain**:
   - Slint pinned to `=1.16.1` (Slint 1.17+ requires rustc 1.92; workspace pinned to rustc 1.91).

@@ -4,14 +4,27 @@ Source spec: `sys-arch/07-capability-negotiation-architecture.md` — 164 number
 
 ## Implementation status
 
-**~122/164 (74%) sections** (by section references in source; rounds N+1..N+5 completed).
-144 tests passing (136 unit + 8 property). Clippy `-D warnings` and fmt clean.
+**~131/164 (80%) sections** (by section references in source; rounds N+1..N+6 / DoD audit completed).
+157 tests passing (141 unit + 8 property + 8 spec matrix). Clippy `-D warnings` and fmt clean.
 
 ## Implementing crate(s)
 
-- `siar-capability` — capability advertisements, hierarchical negotiation, lazy negotiation, directional negotiation, trust separation, UI adapter, preference ordering, route filtering, snapshot persistence, dynamic resource limits, file/DTN/routing fallbacks, and session resume.
+- `siar-capability` — capability advertisements, hierarchical negotiation, lazy negotiation, directional negotiation, trust separation, UI adapter, preference ordering, route filtering, snapshot persistence, dynamic resource limits, file/DTN/routing fallbacks, safe dynamic registration, and executable definition of done audit.
 
 ## Round-by-round history
+
+### Round N+6 (§119, §122–128, §162 Definition of Done audit)
+
+Added +9 sections:
+- **§119 Dynamic Registration Safety** (`registry`): Added `try_register` rejecting duplicate IDs and preventing circular dependency deadlocks via graph-based cycle detection (`detect_cycle` BFS).
+- **§122–128 Specification Verification Matrix** (`tests/spec_matrix.rs`, `set`, `fuzz_entry`):
+  - Golden test vectors for negotiation exchanges (§123).
+  - Downgrade attack resistance: detection of stripped optional or required capabilities via transcripts (§124).
+  - Malformed input and oversize frames rejected deterministically (§126).
+  - Duplicate descriptor rejection on wire input (`set::from_descriptors`, §127).
+  - Large-scale capability scalability: fast canonical negotiation across hundreds of capabilities (§128).
+  - Continuous fuzzing harness (`fuzz_entry.rs` and `fuzz/fuzz_targets/capability_decode.rs`).
+- **§162 Executable Definition of Done** (`definition_of_done`): Self-auditing executable test verifying 20 clauses (16 Complete, 4 Partial with documented integration requirements).
 
 ### Round N+5 (§115, §116, §117)
 
@@ -49,4 +62,5 @@ Defects fixed in `siar-capability`:
 Remaining sections to address:
 - §1-3 overview
 - §77, 80-81 (DTN/files wiring in their crates), 99
-- §122-164 (testing matrix, phases, formal definition of done audit)
+- §129-161 (performance/diagnostics/integration sections)
+- 4 Partial §162 items (see `definition_of_done`: route-engine wiring, UI adapter live wiring, plugin-permission gate, interop suite)

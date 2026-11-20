@@ -18,7 +18,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Result};
 use siar_messaging::PeerTicket;
-use siar_ui_slint::{SettingsSink, SiarUi, TicketValidator, UiOptions, UiSettings};
+use siar_ui_slint::{RestartHandler, SettingsSink, SiarUi, TicketValidator, UiOptions, UiSettings};
 use siar_ui_state::AppCommand;
 use tokio::sync::mpsc;
 
@@ -113,6 +113,24 @@ fn run_app(socket: std::path::PathBuf) -> Result<()> {
     let validate_ticket: TicketValidator =
         Arc::new(|t| PeerTicket::decode(t).map(|_| ()).map_err(|e| e.to_string()));
 
+    // "Restart now": stop the background service, wait for it to exit, start it
+    // again. The sync loop below reconnects by itself and takes a fresh snapshot.
+    let restart_service: RestartHandler = {
+        let (handle, socket) = (runtime.handle().clone(), socket.clone());
+        Arc::new(move |done| {
+            let socket = socket.clone();
+            handle.spawn(async move {
+                let start_socket = socket.clone();
+                let result = siar_ui_sync::restart_daemon(&socket, move || async move {
+                    reach_daemon(&start_socket).await
+                })
+                .await
+                .map_err(|e| e.to_string());
+                done(result);
+            });
+        })
+    };
+
     // Created before the daemon is reached: commands issued during start-up
     // queue here instead of being lost.
     let (command_tx, command_rx) = mpsc::channel::<AppCommand>(64);
@@ -121,6 +139,7 @@ fn run_app(socket: std::path::PathBuf) -> Result<()> {
             settings,
             validate_ticket,
             on_settings_changed,
+            restart_service,
         },
         command_tx,
     )

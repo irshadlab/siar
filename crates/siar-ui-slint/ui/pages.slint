@@ -658,6 +658,15 @@ export component SecurityPage inherits PageBody {
                     wrap: word-wrap;
                     color: Theme.text-secondary;
                 }
+                HorizontalLayout {
+                    alignment: start;
+                    Button {
+                        text: AppState.service-restarting ? "Restarting…" : "Restart now";
+                        kind: "primary";
+                        enabled: !AppState.service-restarting;
+                        clicked => { AppState.restart-service(); }
+                    }
+                }
             }
 
             if AppState.link-pending.length > 0: Card {

@@ -209,6 +209,7 @@
 
 pub mod advertisement;
 pub mod cache;
+pub mod definition_of_done;
 pub mod descriptor;
 pub mod device_view;
 pub mod direction;
@@ -219,6 +220,7 @@ pub mod extension;
 pub mod failure;
 pub mod fallback;
 pub mod files_extension;
+pub mod fuzz_entry;
 pub mod guard;
 pub mod hash;
 pub mod health;

@@ -60,6 +60,23 @@ impl CapabilitySet {
         Ok(())
     }
 
+    /// §127: builds a set from a *wire* list, rejecting what `insert` would
+    /// quietly absorb. A duplicate id (whether or not the versions agree) is an
+    /// error rather than "last one wins", so two peers cannot disagree about
+    /// which duplicate counted; the size bound applies as for `insert`.
+    pub fn from_descriptors(
+        descriptors: impl IntoIterator<Item = CapabilityDescriptor>,
+    ) -> Result<Self, CapabilitySetError> {
+        let mut set = Self::new();
+        for d in descriptors {
+            if set.contains(&d.id) {
+                return Err(CapabilitySetError::DuplicateCapability(d.id));
+            }
+            set.insert(d)?;
+        }
+        Ok(set)
+    }
+
     pub fn get(&self, id: &CapabilityId) -> Option<&CapabilityDescriptor> {
         self.descriptors
             .binary_search_by_key(id, |d| d.id)
@@ -97,6 +114,8 @@ impl CapabilitySet {
 pub enum CapabilitySetError {
     #[error("capability set exceeds max of {max} capabilities")]
     TooManyCapabilities { max: usize },
+    #[error("capability {0:?} appears more than once")]
+    DuplicateCapability(CapabilityId),
 }
 
 #[cfg(test)]

@@ -26,12 +26,20 @@ pub type TicketValidator = Arc<dyn Fn(&str) -> Result<(), String> + Send + Sync>
 /// Called (on the UI thread) when the user changes appearance settings.
 pub type SettingsSink = Arc<dyn Fn(UiSettings) + Send + Sync>;
 
+/// Called once the restart finishes (or fails); the host reports the outcome here.
+pub type RestartDone = Box<dyn FnOnce(Result<(), String>) + Send>;
+/// Host-supplied "restart the background service" (called on the UI thread; it
+/// must return immediately and call `RestartDone` later, from any thread). The
+/// UI crate cannot know how the service is started, so the host owns that.
+pub type RestartHandler = Arc<dyn Fn(RestartDone) + Send + Sync>;
+
 pub(crate) struct HubInner {
     state: Arc<StateHub>,
     dirty: AtomicBool,
     pub(crate) window: Weak<MainWindow>,
     pub(crate) validate_ticket: TicketValidator,
     pub(crate) on_settings_changed: SettingsSink,
+    pub(crate) restart_service: RestartHandler,
     /// No window behind this hub (tests, headless tools): state and the
     /// command channel work, redraw scheduling is skipped.
     detached: bool,
@@ -46,6 +54,7 @@ impl UiHub {
         commands: mpsc::Sender<AppCommand>,
         validate_ticket: TicketValidator,
         on_settings_changed: SettingsSink,
+        restart_service: RestartHandler,
         detached: bool,
     ) -> Self {
         let inner = Arc::new(HubInner {
@@ -54,6 +63,7 @@ impl UiHub {
             window,
             validate_ticket,
             on_settings_changed,
+            restart_service,
             detached,
         });
         if !detached {
@@ -73,12 +83,14 @@ impl UiHub {
         commands: mpsc::Sender<AppCommand>,
         validate_ticket: TicketValidator,
         on_settings_changed: SettingsSink,
+        restart_service: RestartHandler,
     ) -> Self {
         Self::build(
             window,
             commands,
             validate_ticket,
             on_settings_changed,
+            restart_service,
             false,
         )
     }
@@ -92,6 +104,7 @@ impl UiHub {
             commands,
             Arc::new(|_| Ok(())),
             Arc::new(|_| {}),
+            Arc::new(|done| done(Err("no background service behind this hub".into()))),
             true,
         )
     }
@@ -130,6 +143,21 @@ impl UiHub {
     /// reported to the user instead of silently dropping the action.
     pub fn dispatch(&self, command: AppCommand) -> bool {
         self.0.state.dispatch(command)
+    }
+
+    /// Outcome of a restart: a failure becomes a notice, and the button comes
+    /// back either way. Callable from any thread.
+    pub(crate) fn finish_restart(&self, result: Result<(), String>) {
+        if let Err(message) = result {
+            self.notify(NoticeLevel::Error, message);
+        }
+        if !self.0.detached {
+            let _ = self.0.window.upgrade_in_event_loop(|w| {
+                use slint::ComponentHandle;
+                w.global::<crate::ui::AppState>()
+                    .set_service_restarting(false);
+            });
+        }
     }
 
     pub(crate) fn request_flush(&self) {

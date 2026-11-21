@@ -4,7 +4,7 @@ Source spec: `sys-arch/06-dtn-store-carry-forward-architecture.md` — 192 numbe
 
 ## Implementation status
 
-**~83/192 (43%) sections.** Substantial progress across 5 rounds; 119 tests pass. Clippy `-D warnings` and fmt clean. Round 5 added +18 sections (§29-31, 37-39, 71-72, 80-81, 107-108, 142-144, 154-156).
+**~88/192 (46%) sections.** Substantial progress across 6 rounds; 134 tests pass. Clippy `-D warnings` and fmt clean. Round 6 added +5 sections (§34-35, 74, 82, 123) integrating capability negotiation and bounded encounter history.
 
 ## Implementing crate(s)
 
@@ -48,6 +48,15 @@ Defects fixed in `siar-dtn-bundle`:
 - `retry_count` overflow protected with saturating arithmetic.
 - Payload-hash compare hardened to constant-time.
 
+### Round 6 (2026-11-21) — §34-35, §74, §82, §123
+
+Capability negotiation integration and privacy-preserving encounter history:
+
+- **§123 Capability Negotiation, §74 Gateway Capability, §60 Oversized Bundle**: new `capability_gate.rs` — connects DTN forwarding decisions (`decide_with_capabilities`) to negotiated peer capabilities (`siar_capability::fallback::DtnPlan`). Bounded candidate evaluation ensures blob chunks only go to peers that negotiated blob-chunk relay, oversized bundles exceeding peer's negotiated max size are not offered, and gateway hints require negotiated gateway hand-off.
+- **§34 Encounter History, §35 Privacy of Encounter History, §82 Contact Duration Prediction**: new `encounter_history.rs` — local, bounded, coarse, and retention-limited encounter tracker (`EncounterHistory`). Keyed by `RouteToken`, non-serializable, with redacted debug output. Computes pessimistic 25th-percentile contact duration predictions feeding `scheduler::EncounterCapacity`.
+
+**Verification**: 15 new tests, 134/134 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
+
 ## Known gaps / open questions
 
 - **Resolved reconciliation**: The former next.md-era `siar-dtn` crate has been retired into `siar-dtn-bundle` (seen-bundle dedup ported) and local quota-bounded storage in `apps/emergency-node` (see [`MIGRATION.md`](../MIGRATION.md)).
@@ -55,7 +64,7 @@ Defects fixed in `siar-dtn-bundle`:
 - **No routing integration for gateway/route selection** (§189 Phase 5) — `routing_bridge` bridges policy *into* a bundle at construction; nothing calls `siar-routing-policy` for an actual route plan.
 - **No file/blob chunk carriage beyond the type-level reference** (§40-45, §189 Phase 6).
 - **Quota/reserve policy exists but isn't wired to a real store yet**: `admission.rs` gives real, tested decision primitives (`StorageQuotas`, `is_reserved_class`, `PeerQuotaPolicy`, `admit_bundle`), but `store::InMemoryBundleStore` doesn't track per-peer or reserved-class byte usage anywhere — `admit_bundle`'s `quota_available` field is still a caller-supplied bool, not something this crate computes from its own store yet. §189 Phase 7's "emergency priority enforcement" is the reserve *policy* now existing; actual capacity reservation against a real store remains open.
-- §32-35 (peer utility/destination likelihood/encounter history — deferred in the spec's own §188 scope list) and everything from roughly §46 onward not named in the round history above — still untouched.
+- §32-33 (peer utility/destination likelihood) and everything from roughly §46 onward not named in the round history above — still untouched (§34-35 encounter history completed in Round 6).
 
 ## Note
 

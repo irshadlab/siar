@@ -8526,6 +8526,7 @@ dependencies = [
  "postcard",
  "serde",
  "siar-blob-manifest",
+ "siar-capability",
  "siar-event-log",
  "siar-routing-policy",
  "thiserror 2.0.19",

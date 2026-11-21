@@ -19,7 +19,7 @@
 > ### 🚀 OPERATIONAL STATUS: CORE P2P PLATFORM & DAEMON RUNTIME OPERATIONAL
 >
 > * **Verified Working Core:** The core P2P messaging engine (`iroh` QUIC ALPN `messenger/msg/1`), multi-device identity synchronization (`siar-identity-multidevice`), headless daemon runtime (`siar-daemon`), and CLI client (`siar`) are **fully functional and empirically verified**. Live end-to-end P2P encryption, mutual ECDH ticket pairing, and multi-device account invariants have been validated under distributed Kubernetes workloads up to 500 users / 1,100 devices.
-> * **Consumer UI & Mobile In-Progress:** The desktop GUI (`apps/desktop` with Slint) and Android client (`apps/android`) are in active development. Consumer-grade app-store distribution and automated mobile push gateways are forthcoming.
+> * **Pre-Release Alpha Released:** SIAR pre-release alpha packages and binaries (`siar`, `siar-daemon`, `siar-desktop`) are now released for Linux, Windows, and embedded environments. The desktop GUI (`apps/desktop` with Slint) and Android client (`apps/android`) are in active development. Consumer-grade app-store distribution and automated mobile push gateways are forthcoming.
 > * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (176 specifications across 514k+ lines), wiki documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
 > * **Cryptographic Audit Notice:** Because SIAR is designed for post-infrastructure and disaster-recovery environments, **independent third-party security audits and formal verifications are actively sought** before advising deployment in life-critical or high-threat threat models.
 
@@ -666,7 +666,7 @@ Unlike traditional centralized messengers (which mandate servers and phone numbe
 | **Cryptographic Primitives** | **OpenMLS (RFC 9420) + PQ Pairwise** (ML-KEM-768 + ML-DSA-44) | Classical Curve25519 / Tor onion | Classical libp2p crypto | Classical NaCl / Curve25519 | Classical Ed25519 / Noise | Proof-of-Work broadcast / RSA/ECC | Custom Signal Protocol (X3DH / PQXDH) |
 | **Process Memory Footprint** | **~10–82 MB RSS** (Pure Rust daemon) | ~150–250 MB (JVM/Tor) | ~200–400 MB (Go runtime / IPFS) | ~40–80 MB (C/C++ core) | ~120–250 MB (Pear / Node/C) | ~80–180 MB | ~150–300 MB |
 | **Metadata Protection** | **Sphinx Mixnet & Token Relays** (`send-anon`) | Strong (Tor hidden services) | Moderate (libp2p peer IDs) | ❌ **Weak** (IP leaked in public DHT) | Moderate (Encrypted DHT) | Strong (Broadcast anonymity) | Server-mediated (Sealed Sender) |
-| **Real-World Consumer Maturity** | 🟡 **Pre-Alpha / Developer-Ready** | 🟢 **Production** (F-Droid, Google Play) | 🔴 **Stalled / Inactive** | 🟢 **Mature** (qTox, aTox) | 🟢 **Beta Production** (Desktop/Mobile) | 🔴 **Niche / Proof-of-Concept** | 🟢 **Mass Production** (Billions of users) |
+| **Real-World Consumer Maturity** | 🟡 **Pre-Release Alpha / Developer-Ready** | 🟢 **Production** (F-Droid, Google Play) | 🔴 **Stalled / Inactive** | 🟢 **Mature** (qTox, aTox) | 🟢 **Beta Production** (Desktop/Mobile) | 🔴 **Niche / Proof-of-Concept** | 🟢 **Mass Production** (Billions of users) |
 
 </details>
 
@@ -676,7 +676,7 @@ Unlike traditional centralized messengers (which mandate servers and phone numbe
 
 > 🔍 **Exhaustive Failure Mode & Technical Reality Reference**: For granular dimensional analyses on process-per-device memory curves, mobile cgroup constraints, background lifecycle bottlenecks, and open architectural reconciliations, see [Section 9 of `SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md#9-honest-technical-reality-implementation-maturity-engineering-limits--real-world-failure-modes).
 
-SIAR is committed to complete technical transparency without marketing exaggerations. While the core P2P protocols and cryptographic state engines are mathematically rigorous and compile-clean, SIAR is in active foundational systems development with specific real-world limitations.
+SIAR is committed to complete technical transparency without marketing exaggerations. Pre-release alpha packages and binaries are now released for developer evaluation, testing, and node deployment. While the core P2P protocols, headless daemon, CLI client, and desktop application are mathematically rigorous and compile-clean, SIAR operates with specific real-world limitations during this pre-release alpha phase:
 
 ### 1. Where SIAR is in Active Development
 - **Desktop UI Shell (`apps/desktop`)**: The desktop GUI was migrated from Dioxus to Slint on October 22, 2026. While the local IPC sync protocol (`siar-ui-sync`) is functional, the user interface remains an early-stage desktop shell rather than a consumer-polished chat client.

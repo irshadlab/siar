@@ -20,6 +20,9 @@ siar-routing-policy = { path = "../siar-routing-policy" }
 # `siar-capability` for capability_gate.rs: the negotiated dtn/1 plan decides what a
 # peer may be handed (§123 "Routing chooses only common capabilities").
 siar-capability = { path = "../siar-capability" }
+# `siar-resource-limits` for storage_gate.rs: DTN quotas (§55-58) are checked first, then the
+# space is reserved against Part 08's global storage budget (§49) before a body is received.
+siar-resource-limits = { path = "../siar-resource-limits" }
 serde.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

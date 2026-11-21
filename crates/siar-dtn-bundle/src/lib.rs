@@ -197,7 +197,10 @@
 //!   *requested* and only once (the enforced form of "do not immediately dump
 //!   all bundles"); sensitive bundles need an authenticated peer, opaque relay
 //!   traffic reaches an unknown peer only if policy allows. §29-31's summary
-//!   and selection already lived in [`inventory`].
+//!   and selection already lived in [`inventory`]; the session adds an explicit
+//!   `Offer` step (built by `plan_offer` from `select_missing` + the scheduler):
+//!   a peer may only *request what was offered*, so requests cannot probe which
+//!   bundles we hold, and a Bloom summary — which cannot list anything — still works.
 //! - [`peer_utility`] — §32-33: the deterministic integer score
 //!   (destination likelihood, gateway, usefulness from [`encounter_history`],
 //!   storage, connectivity, energy, minus congestion) and a stable ranking

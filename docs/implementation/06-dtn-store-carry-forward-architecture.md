@@ -4,7 +4,7 @@ Source spec: `sys-arch/06-dtn-store-carry-forward-architecture.md` — 192 numbe
 
 ## Implementation status
 
-**~88/192 (46%) sections.** Substantial progress across 6 rounds; 134 tests pass. Clippy `-D warnings` and fmt clean. Round 6 added +5 sections (§34-35, 74, 82, 123) integrating capability negotiation and bounded encounter history.
+**~92/192 (48%) sections.** Substantial progress across 7 rounds; 150 tests pass. Clippy `-D warnings` and fmt clean. Round 7 added +4 sections (§27-28, 32-33) implementing the sans-IO encounter session protocol and deterministic peer utility scoring.
 
 ## Implementing crate(s)
 
@@ -57,14 +57,23 @@ Capability negotiation integration and privacy-preserving encounter history:
 
 **Verification**: 15 new tests, 134/134 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
 
+### Round 7 (2026-11-21) — §27-28, §32-33
+
+Encounter session state machine and deterministic peer utility scoring:
+
+- **§27 Encounter Protocol, §28 Encounter Identity**: new `encounter.rs` — sans-IO state machine for an encounter session (`EncounterSession`), strictly enforcing protocol phase ordering (`HELLO` → capability exchange → inventory summary → bundle request → transfer → acknowledgement), bounded deserialization of remote sizes, "do not dump all bundles" enforcement (only requested bundles may be sent and only once), and identity-based access control (sensitive bundles require authenticated peer; policy gates opaque relay).
+- **§32 Peer Utility Score, §33 Destination Likelihood**: new `peer_utility.rs` — pure integer permille scoring (`peer_utility_score`, 0..=1000) combining destination likelihood, gateway probability, historical encounter usefulness (`encounter_history`), available storage, connectivity quality, and energy state, penalized by congestion. Provides stable, deterministic `rank_peers()` to allocate spray budgets.
+
+**Verification**: 16 new tests, 150/150 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
+
 ## Known gaps / open questions
 
 - **Resolved reconciliation**: The former next.md-era `siar-dtn` crate has been retired into `siar-dtn-bundle` (seen-bundle dedup ported) and local quota-bounded storage in `apps/emergency-node` (see [`MIGRATION.md`](../MIGRATION.md)).
-- **No encounter protocol** (§27-31, §189 Phase 3) — no peer connection abstraction exists yet.
+- **Encounter protocol transport/daemon wiring** (§27-31, §189 Phase 3) — `encounter.rs` provides the sans-IO protocol state machine and `inventory.rs` provides summary/selection, but daemon transport connection wiring (calling `EncounterSession`) remains open.
 - **No routing integration for gateway/route selection** (§189 Phase 5) — `routing_bridge` bridges policy *into* a bundle at construction; nothing calls `siar-routing-policy` for an actual route plan.
 - **No file/blob chunk carriage beyond the type-level reference** (§40-45, §189 Phase 6).
 - **Quota/reserve policy exists but isn't wired to a real store yet**: `admission.rs` gives real, tested decision primitives (`StorageQuotas`, `is_reserved_class`, `PeerQuotaPolicy`, `admit_bundle`), but `store::InMemoryBundleStore` doesn't track per-peer or reserved-class byte usage anywhere — `admit_bundle`'s `quota_available` field is still a caller-supplied bool, not something this crate computes from its own store yet. §189 Phase 7's "emergency priority enforcement" is the reserve *policy* now existing; actual capacity reservation against a real store remains open.
-- §32-33 (peer utility/destination likelihood) and everything from roughly §46 onward not named in the round history above — still untouched (§34-35 encounter history completed in Round 6).
+- Everything from roughly §46 onward not named in the round history above — still untouched (§32-35 completed across Rounds 6-7).
 
 ## Note
 

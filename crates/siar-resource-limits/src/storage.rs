@@ -157,18 +157,6 @@ impl StorageReservations {
         self.pending.values().map(|r| r.bytes).sum()
     }
 
-    /// §48: reservable space for a bulk (`Files`) owner excludes the
-    /// critical reserve; every other owner may draw against the full
-    /// capacity, reserve included.
-    fn effective_capacity_for(&self, owner: &ResourceOwner) -> u64 {
-        if CriticalStorageReserve::applies_to(owner) {
-            self.capacity_bytes
-        } else {
-            self.capacity_bytes
-                .saturating_sub(self.reserve.reserved_bytes)
-        }
-    }
-
     fn purge_expired(&mut self, now_millis: u64) {
         self.pending.retain(|_, r| r.expires_at_millis > now_millis);
     }
@@ -185,9 +173,41 @@ impl StorageReservations {
         now_millis: u64,
         durable: bool,
     ) -> Result<ReservationId, AdmissionResult> {
+        let may_use_reserve = CriticalStorageReserve::applies_to(&owner);
+        self.reserve_as(
+            bytes,
+            owner,
+            may_use_reserve,
+            ttl_millis,
+            now_millis,
+            durable,
+        )
+    }
+
+    /// Like [`Self::reserve`], but the caller states whether *this* request may
+    /// dip into the critical reserve, instead of deriving it from the owner.
+    ///
+    /// `ResourceOwner` alone cannot tell a critical SOS bundle from bulk relay
+    /// traffic (both are `Dtn`), and the owner rule only excludes `Files`, so
+    /// without this a bulk DTN payload would be entitled to space meant for
+    /// critical objects. Callers that know the class pass it here.
+    pub fn reserve_as(
+        &mut self,
+        bytes: u64,
+        owner: ResourceOwner,
+        may_use_critical_reserve: bool,
+        ttl_millis: u64,
+        now_millis: u64,
+        durable: bool,
+    ) -> Result<ReservationId, AdmissionResult> {
         self.purge_expired(now_millis);
 
-        let effective_capacity = self.effective_capacity_for(&owner);
+        let effective_capacity = if may_use_critical_reserve {
+            self.capacity_bytes
+        } else {
+            self.capacity_bytes
+                .saturating_sub(self.reserve.reserved_bytes)
+        };
         let committed = self.used_bytes.saturating_add(self.reserved_bytes());
         let fits = committed.saturating_add(bytes) <= effective_capacity;
 
@@ -230,6 +250,11 @@ impl StorageReservations {
     /// `now_millis` (§49) — for a caller that wants to know what just
     /// lapsed, e.g. to log it, distinct from [`StorageReservations::reserve`]'s
     /// own internal silent purge.
+    #[cfg(test)]
+    fn cancel_all_for_test(&mut self) {
+        self.pending.clear();
+    }
+
     pub fn expire_stale(&mut self, now_millis: u64) -> Vec<StorageReservation> {
         let expired: Vec<_> = self
             .pending
@@ -352,5 +377,32 @@ mod tests {
         assert_eq!(lapsed.len(), 1);
         assert_eq!(lapsed[0].id, a);
         assert_eq!(reservations.reserved_bytes(), 10); // only b remains
+    }
+
+    #[test]
+    fn reserve_as_lets_the_caller_decide_who_may_use_the_critical_reserve() {
+        let reserve = CriticalStorageReserve {
+            reserved_bytes: 100,
+        };
+        let mut r = StorageReservations::new(500, reserve);
+        // `Dtn` is entitled to the reserve by owner alone — that is the gap `reserve_as` closes.
+        assert!(r.reserve(450, ResourceOwner::Dtn, 1_000, 0, false).is_ok());
+        r.cancel_all_for_test();
+
+        // A bulk request says it is not entitled: it stops at capacity minus the reserve…
+        assert!(r
+            .reserve_as(401, ResourceOwner::Dtn, false, 1_000, 0, false)
+            .is_err());
+        let bulk = r
+            .reserve_as(400, ResourceOwner::Dtn, false, 1_000, 0, false)
+            .unwrap();
+        // …while a critical one, same owner, may use the last 100 bytes.
+        assert!(r
+            .reserve_as(100, ResourceOwner::Dtn, true, 1_000, 0, false)
+            .is_ok());
+        assert!(r
+            .reserve_as(1, ResourceOwner::Dtn, true, 1_000, 0, false)
+            .is_err());
+        r.cancel(bulk);
     }
 }

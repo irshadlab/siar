@@ -188,6 +188,25 @@
 //! one).
 
 //!
+//! ## Round N+3 — storage wiring, §170-175, 179-181
+//!
+//! - [`storage_gate`] — §55-58 wired to Part 08's global reservations (§49):
+//!   space is reserved when a bundle's size is known, committed when it is
+//!   stored, cancelled/expired when the transfer dies. DTN's own limits (bytes,
+//!   count, per-peer by tier, bulk stops short of the critical reserve) come
+//!   first, then the global reservation with the critical-reserve entitlement
+//!   passed explicitly (`StorageReservations::reserve_as`): a bulk relay
+//!   payload must not draw on the global critical reserve just because its
+//!   owner is `Dtn`. `plan_eviction` is §175: cheapest tier first, an SOS never.
+//! - `tests/simulation.rs` — §180 a deterministic network simulator (seeded
+//!   RNG, virtual clock, snapshot-based encounters) over the crate's real
+//!   forwarding/tombstone/bundle rules: §170 multi-hop with ACK return, §171
+//!   partition and merge, §172 mobility, §174 expiry, §179 invariants (copies
+//!   never exceed the origin budget, every forward spends exactly one hop,
+//!   same id once per node, no infinite loop, delivery leaves a tombstone) over
+//!   200 seeds, and §181 a strategy comparison. The invariants were
+//!   mutation-checked: breaking the spray budget or the hop decrement fails them.
+//!
 //! ## Round N+2 — §27-28, 32-33
 //!
 //! - [`encounter`] — §27-28: a sans-IO session for one encounter
@@ -241,6 +260,7 @@ pub mod routing_bridge;
 pub mod scheduler;
 pub mod spray;
 pub mod state;
+pub mod storage_gate;
 pub mod store;
 pub mod tombstone;
 pub mod types;

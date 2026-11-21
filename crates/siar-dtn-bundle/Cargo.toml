@@ -17,6 +17,9 @@ siar-event-log = { path = "../siar-event-log" }
 # `siar-routing-policy` for routing_bridge.rs's real integration — see
 # that module's own doc comment.
 siar-routing-policy = { path = "../siar-routing-policy" }
+# `siar-capability` for capability_gate.rs: the negotiated dtn/1 plan decides what a
+# peer may be handed (§123 "Routing chooses only common capabilities").
+siar-capability = { path = "../siar-capability" }
 serde.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

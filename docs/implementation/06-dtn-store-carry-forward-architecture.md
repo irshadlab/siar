@@ -4,7 +4,7 @@ Source spec: `sys-arch/06-dtn-store-carry-forward-architecture.md` — 192 numbe
 
 ## Implementation status
 
-**~92/192 (48%) sections.** Substantial progress across 7 rounds; 153 tests pass. Clippy `-D warnings` and fmt clean. Round 7 added +4 sections (§27-31, 32-33) implementing the sans-IO encounter session protocol with offer/request exchange and deterministic peer utility scoring.
+**~102/192 (53%) sections.** Substantial progress across 8 rounds; 169 tests pass. Clippy `-D warnings` and fmt clean. Round 8 added +10 sections (§49/55-58, §170-175, §179-181) wiring the two-tier storage admission gate and adding the deterministic network simulation test suite.
 
 ## Implementing crate(s)
 
@@ -66,14 +66,30 @@ Encounter session state machine with wire offer/request exchange and determinist
 
 **Verification**: 19 new tests across Round 7 additions, 153/153 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
 
+### Round 8 (2026-11-21) — §49, §55-58, §170-175, §179-181
+
+Storage reservation gate wiring and deterministic network simulation suite:
+
+- **§55-58 Storage Quotas, Critical Reserve, Per-Peer Quota & §49 Storage Reservations Wiring**: new `storage_gate.rs` — wires DTN's storage admission checks directly to `siar-resource-limits::storage::StorageReservations`. Space is reserved before receiving a bundle body and committed or cancelled cleanly. Enforces two tiers: DTN quotas (total bytes, bundle count, per-peer limits by tier, and critical reserve) and global resource reservations via `reserve_as` (ensuring bulk DTN traffic does not dip into the global critical reserve). Under pressure, evicts lowest-tier bulk bundles first and never touches SOS bundles.
+- **§49 Storage Reservations Critical-Reserve Entitlement**: updated `siar-resource-limits::storage::StorageReservations` with `reserve_as`, allowing callers to explicitly state critical reserve entitlement instead of deriving solely from `ResourceOwner::Dtn`.
+- **§170-175, §179-181 Deterministic Network Simulation Suite**: new `tests/simulation.rs` — comprehensive discrete-event simulator driving real forwarding, tombstone, and bundle logic:
+  - §170 multi-hop transfer with delivery receipt / ACK return.
+  - §171 network partition and merge reconciliation.
+  - §172 random-walk mobility keeping invariants across 200 RNG seeds.
+  - §174 offline expiry and safe cleanup.
+  - §179 invariant validation: sum of replication budgets never increases, every forward spends exactly one hop, identical bundle IDs seen once per node, no infinite routing loops, delivery leaves durable tombstone.
+  - §181 strategy comparison harness validating metrics (data tx, dropped, delivered, hops, delay).
+
+**Verification**: 16 new tests in `siar-dtn-bundle` (10 in `storage_gate`, 6 in `tests/simulation.rs`) and 1 new test in `siar-resource-limits`, bringing `siar-dtn-bundle` to 169/169 tests and `siar-resource-limits` to 436/436 tests. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
+
 ## Known gaps / open questions
 
 - **Resolved reconciliation**: The former next.md-era `siar-dtn` crate has been retired into `siar-dtn-bundle` (seen-bundle dedup ported) and local quota-bounded storage in `apps/emergency-node` (see [`MIGRATION.md`](../MIGRATION.md)).
 - **Encounter protocol transport/daemon wiring** (§27-31, §189 Phase 3) — `encounter.rs` provides the sans-IO protocol state machine and `inventory.rs` provides summary/selection, but daemon transport connection wiring (calling `EncounterSession`) remains open.
+- **Storage gate daemon integration** (§55-58, §189 Phase 7) — `storage_gate.rs` now wires `StorageQuotas` and `PeerQuotaPolicy` to `siar-resource-limits::StorageReservations`; wiring `DtnStorageGate` into daemon runtime/service storage handlers remains open.
 - **No routing integration for gateway/route selection** (§189 Phase 5) — `routing_bridge` bridges policy *into* a bundle at construction; nothing calls `siar-routing-policy` for an actual route plan.
 - **No file/blob chunk carriage beyond the type-level reference** (§40-45, §189 Phase 6).
-- **Quota/reserve policy exists but isn't wired to a real store yet**: `admission.rs` gives real, tested decision primitives (`StorageQuotas`, `is_reserved_class`, `PeerQuotaPolicy`, `admit_bundle`), but `store::InMemoryBundleStore` doesn't track per-peer or reserved-class byte usage anywhere — `admit_bundle`'s `quota_available` field is still a caller-supplied bool, not something this crate computes from its own store yet. §189 Phase 7's "emergency priority enforcement" is the reserve *policy* now existing; actual capacity reservation against a real store remains open.
-- Everything from roughly §46 onward not named in the round history above — still untouched (§32-35 completed across Rounds 6-7).
+- §176 battery-saver tests, §177 crash recovery integration tests, §178 fuzz targets for DTN wire types, and remaining prose/spec sections.
 
 ## Note
 

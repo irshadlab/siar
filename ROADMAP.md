@@ -29,7 +29,7 @@ Legend:
 | 03 | siar-routing-policy | ✅ 200/200 | Spec complete. | [`03-transport-routing-policy-engine-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/03-transport-routing-policy-engine-architecture.md) |
 | 04 | siar-event-log | ✅ Substantial | Fuzz target needs nightly; no criterion benchmarks; domain `ReplicationAuthorizer`/`PayloadSealer`; outbox migration. | [`04-offline-event-log-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/04-offline-event-log-architecture.md) |
 | 05 | siar-blob-manifest | 🟡 Substantial | ~38 sections open/deferred (unsolicited push, background quota sync). | [`05-robust-file-blob-subsystem-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/05-robust-file-blob-subsystem-architecture.md) |
-| 06 | siar-dtn-bundle | 🟡 ~83/192 | ~109 sections remaining (encounter protocol, routing integration, store quota reservation wiring). | [`06-dtn-store-carry-forward-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/06-dtn-store-carry-forward-architecture.md) |
+| 06 | siar-dtn-bundle | 🟡 ~88/192 | ~104 sections remaining (encounter protocol wire exchange §27-31, §32-33 peer utility score, routing integration, store quota reservation wiring). Done recently: §34-35, 74, 82, 123 (`capability_gate`, `encounter_history`). | [`06-dtn-store-carry-forward-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/06-dtn-store-carry-forward-architecture.md) |
 | 07 | siar-capability | 🟡 ~131/164 | Remaining: §1-3 overview, 77, 80-81 (DTN/files wiring in their crates), 99, 129-161 (performance/diagnostics/integration sections), and the 4 partial §162 items (see `definition_of_done`: route-engine wiring, UI adapter wiring, plugin-permission gate, interop suite). Done recently: §71, 79, 82-83, 87-88, 115-117 (plans only), 119 (`try_register`), 122-128 (matrix/golden/downgrade/malformed/large-set tests, fuzz entry), 162 audit (16/20). | [`07-capability-negotiation-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/07-capability-negotiation-architecture.md) |
 | 08 | siar-resource-limits | ✅ ~192/193 | Remaining: wiring public facade (`ResourceRuntime`) into daemon runtime coordinator; prose §1-2, 186, 190, 192-193. | [`08-resource-limits-backpressure-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/08-resource-limits-backpressure-architecture.md) |
 | 09 | siar-crash-recovery | ✅ 186/186 | Remaining: wiring recovery coordinator into node runtime (`siar-runtime`). | [`09-crash-recovery-architecture.md`](file:///home/irshad/Projects/siar/docs/implementation/09-crash-recovery-architecture.md) |
@@ -89,7 +89,7 @@ Notice and dependency analysis built to determine the optimal sequence for remai
 | 09 Crash Recovery | 10 | ✅ Spec complete | 33 Backup/Restore | 0 | 🟡 `siar-backup` |
 | 20 Embedded Linux Node | 10 | ⚪ | | | |
 | 24 Plugin/Module Ecosystem | 10 | ⚪ Deliberately last | | | |
-| 06 DTN Store-Carry-Forward | 9 | 🟡 ~83/192 | | | |
+| 06 DTN Store-Carry-Forward | 9 | 🟡 ~88/192 | | | |
 
 ### Ranking Corrections & Ordering Notices
 

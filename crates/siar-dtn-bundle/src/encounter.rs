@@ -34,12 +34,25 @@ use siar_capability::policy::CapabilityPolicy;
 use siar_capability::registry::CapabilityRegistry;
 use siar_capability::set::CapabilitySet;
 
-use crate::inventory::{InventorySummary, SummaryTooLarge};
+use crate::inventory::{select_missing, InventorySummary, OfferCandidate, SummaryTooLarge};
+use crate::scheduler::{
+    plan_encounter, EncounterCapacity, SchedulableItem, SchedulerPolicy, TrafficClass,
+};
 use crate::types::BundleId;
 
 pub const PROTOCOL_VERSION: u16 = 1;
 /// A request names at most this many bundles; the remote asks again for more.
 pub const MAX_REQUEST_IDS: usize = 256;
+/// An offer names at most this many bundles.
+pub const MAX_OFFER_IDS: usize = 256;
+
+/// A bundle the local store could offer, with the scheduling class the caller
+/// derived from its payload type (Part 06 §36-37).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferItem {
+    pub candidate: OfferCandidate,
+    pub class: TrafficClass,
+}
 
 /// What goes on the wire during the exchange itself (bundle bodies travel
 /// separately, one per granted id).
@@ -52,6 +65,13 @@ pub enum EncounterMessage {
         descriptors: Vec<CapabilityDescriptor>,
     },
     Inventory(InventorySummary),
+    /// "These are available to you": what the sender is willing to send. A
+    /// peer can only request what was offered, so requests cannot be used to
+    /// probe which bundles the other side holds, and a Bloom summary (which
+    /// cannot list anything) still works.
+    Offer {
+        ids: Vec<BundleId>,
+    },
     Request {
         ids: Vec<BundleId>,
     },
@@ -111,6 +131,14 @@ pub enum EncounterError {
     RequestTooLarge,
     #[error("a request names the same bundle twice")]
     DuplicateRequest,
+    #[error("an offer names more than {MAX_OFFER_IDS} bundles")]
+    OfferTooLarge,
+    #[error("an offer names the same bundle twice")]
+    DuplicateOffer,
+    #[error("asked for a bundle that was not offered")]
+    NotOffered,
+    #[error("the exchange has not reached the offer/request phase")]
+    NotInExchange,
     #[error("acknowledged a bundle that was never sent to the peer")]
     UnexpectedStored,
 }
@@ -133,8 +161,10 @@ pub enum Event {
     Greeted,
     /// The capability exchange succeeded: what this peer can carry.
     Negotiated(DtnPlan),
-    /// Their summary is in; select what to offer with `inventory::select_missing`.
+    /// Their summary is in; build our offer with [`EncounterSession::plan_offer`].
     InventoryReceived,
+    /// They offered these; pick what is useful and call [`EncounterSession::request`].
+    Offered(Vec<BundleId>),
     /// They asked for these bundles; each may now be sent once.
     Requested(Vec<BundleId>),
     /// They stored these of ours: retire the copies' obligations.
@@ -151,6 +181,8 @@ pub struct EncounterSession {
     registry: CapabilityRegistry,
     remote_plan: Option<DtnPlan>,
     remote_summary: Option<InventorySummary>,
+    offered_by_us: HashSet<BundleId>,
+    offered_to_us: HashSet<BundleId>,
     granted: HashSet<BundleId>,
     sent: HashSet<BundleId>,
 }
@@ -170,6 +202,8 @@ impl EncounterSession {
             registry,
             remote_plan: None,
             remote_summary: None,
+            offered_by_us: HashSet::new(),
+            offered_to_us: HashSet::new(),
             granted: HashSet::new(),
             sent: HashSet::new(),
         }
@@ -233,6 +267,17 @@ impl EncounterSession {
                 self.phase = Phase::Exchange;
                 Ok(Event::InventoryReceived)
             }
+            (Phase::Exchange, M::Offer { ids }) => {
+                if ids.len() > MAX_OFFER_IDS {
+                    return Err(EncounterError::OfferTooLarge);
+                }
+                let unique: HashSet<_> = ids.iter().copied().collect();
+                if unique.len() != ids.len() {
+                    return Err(EncounterError::DuplicateOffer);
+                }
+                self.offered_to_us.extend(ids.iter().copied());
+                Ok(Event::Offered(ids))
+            }
             (Phase::Exchange, M::Request { ids }) => {
                 if ids.len() > MAX_REQUEST_IDS {
                     return Err(EncounterError::RequestTooLarge);
@@ -240,6 +285,11 @@ impl EncounterSession {
                 let unique: HashSet<_> = ids.iter().copied().collect();
                 if unique.len() != ids.len() {
                     return Err(EncounterError::DuplicateRequest);
+                }
+                // Only what we offered can be asked for: a request for anything
+                // else would tell the peer whether we hold it.
+                if ids.iter().any(|i| !self.offered_by_us.contains(i)) {
+                    return Err(EncounterError::NotOffered);
                 }
                 // Re-requesting something already sent grants nothing new.
                 let fresh: Vec<BundleId> =
@@ -255,6 +305,78 @@ impl EncounterSession {
             }
             (phase, _) => Err(EncounterError::OutOfOrder(phase)),
         }
+    }
+
+    /// Offers `ids` to the peer (only in the exchange phase) and returns the
+    /// message to send. Sending a request later grants only offered bundles.
+    pub fn offer(&mut self, ids: Vec<BundleId>) -> Result<EncounterMessage, EncounterError> {
+        if self.phase != Phase::Exchange {
+            return Err(EncounterError::NotInExchange);
+        }
+        if ids.len() > MAX_OFFER_IDS {
+            return Err(EncounterError::OfferTooLarge);
+        }
+        let unique: HashSet<_> = ids.iter().copied().collect();
+        if unique.len() != ids.len() {
+            return Err(EncounterError::DuplicateOffer);
+        }
+        self.offered_by_us.extend(ids.iter().copied());
+        Ok(EncounterMessage::Offer { ids })
+    }
+
+    /// §31 selection + §37-38 scheduling for the offer: what the peer's summary
+    /// says it lacks ([`select_missing`]), cut down to what this contact can
+    /// carry ([`plan_encounter`]: strict classes first, short contacts shrink
+    /// the eligible size), at most [`MAX_OFFER_IDS`]. The input order is the
+    /// caller's priority order within a class.
+    pub fn plan_offer(
+        &mut self,
+        candidates: &[OfferItem],
+        now_millis: u64,
+        capacity: &EncounterCapacity,
+        policy: &SchedulerPolicy,
+    ) -> Result<EncounterMessage, EncounterError> {
+        if self.phase != Phase::Exchange {
+            return Err(EncounterError::NotInExchange);
+        }
+        let Some(summary) = self.remote_summary.as_ref() else {
+            return Err(EncounterError::NotInExchange);
+        };
+        let plain: Vec<OfferCandidate> = candidates.iter().map(|c| c.candidate.clone()).collect();
+        let class_of: std::collections::HashMap<BundleId, TrafficClass> = candidates
+            .iter()
+            .map(|c| (c.candidate.id, c.class))
+            .collect();
+        let items: Vec<SchedulableItem> = select_missing(&plain, summary, now_millis)
+            .into_iter()
+            .map(|c| SchedulableItem {
+                id: c.id,
+                class: class_of[&c.id],
+                size_bytes: u64::from(c.size_bytes),
+            })
+            .collect();
+        let mut ids = plan_encounter(&items, capacity, policy);
+        ids.truncate(MAX_OFFER_IDS);
+        self.offer(ids)
+    }
+
+    /// Asks for some of what the peer offered; returns the message to send.
+    /// Anything not offered is refused here, before it can reach the wire.
+    pub fn request(&mut self, wanted: Vec<BundleId>) -> Result<EncounterMessage, EncounterError> {
+        if self.phase != Phase::Exchange {
+            return Err(EncounterError::NotInExchange);
+        }
+        if wanted.len() > MAX_REQUEST_IDS {
+            return Err(EncounterError::RequestTooLarge);
+        }
+        let unique: HashSet<_> = wanted.iter().copied().collect();
+        if unique.len() != wanted.len() {
+            return Err(EncounterError::DuplicateRequest);
+        }
+        if wanted.iter().any(|i| !self.offered_to_us.contains(i)) {
+            return Err(EncounterError::NotOffered);
+        }
+        Ok(EncounterMessage::Request { ids: wanted })
     }
 
     /// Ask before every bundle send. Success consumes the grant: a bundle goes
@@ -367,6 +489,7 @@ mod tests {
             Ok(Event::InventoryReceived)
         ));
         let id = BundleId::new();
+        s.offer(vec![id]).unwrap();
         assert_eq!(
             s.on_remote(EncounterMessage::Request { ids: vec![id] }),
             Ok(Event::Requested(vec![id]))
@@ -476,6 +599,7 @@ mod tests {
             s.authorize_send(&wanted, Sensitivity::Sensitive),
             Err(SendRefused::NotRequested)
         );
+        s.offer(vec![wanted]).unwrap();
         s.on_remote(EncounterMessage::Request { ids: vec![wanted] })
             .unwrap();
         assert_eq!(
@@ -519,6 +643,7 @@ mod tests {
         ] {
             let mut s = session(PeerAuth::Unknown, allow);
             to_exchange(&mut s);
+            s.offer(vec![id]).unwrap();
             s.on_remote(EncounterMessage::Request { ids: vec![id] })
                 .unwrap();
             assert_eq!(s.authorize_send(&id, Sensitivity::Sensitive), sensitive);
@@ -527,6 +652,7 @@ mod tests {
         // A refused send does not consume the grant: the request stays outstanding.
         let mut s = session(PeerAuth::Unknown, false);
         to_exchange(&mut s);
+        s.offer(vec![id]).unwrap();
         s.on_remote(EncounterMessage::Request { ids: vec![id] })
             .unwrap();
         let _ = s.authorize_send(&id, Sensitivity::Sensitive);
@@ -538,6 +664,7 @@ mod tests {
         let mut s = session(PeerAuth::Authenticated, false);
         to_exchange(&mut s);
         let id = BundleId::new();
+        s.offer(vec![id]).unwrap();
         s.on_remote(EncounterMessage::Request { ids: vec![id] })
             .unwrap();
         // Requested but not yet sent: acknowledging it is already wrong.
@@ -555,5 +682,124 @@ mod tests {
         let bytes = postcard::to_allocvec(&m).unwrap();
         assert_eq!(postcard::from_bytes::<EncounterMessage>(&bytes).unwrap(), m);
         assert!(postcard::from_bytes::<EncounterMessage>(&[0xff, 0xff, 0xff]).is_err());
+    }
+
+    #[test]
+    fn a_request_for_something_never_offered_is_refused_so_it_cannot_probe_the_store() {
+        let mut s = session(PeerAuth::Authenticated, false);
+        to_exchange(&mut s);
+        let offered = BundleId::new();
+        s.offer(vec![offered]).unwrap();
+        // Asking for a bundle we did not offer: the same answer whether or not we hold it.
+        assert_eq!(
+            s.on_remote(EncounterMessage::Request {
+                ids: vec![BundleId::new()]
+            }),
+            Err(EncounterError::NotOffered)
+        );
+        assert_eq!(s.phase(), Phase::Closed);
+    }
+
+    #[test]
+    fn we_can_only_request_what_the_peer_offered_and_offers_are_bounded() {
+        let mut s = session(PeerAuth::Authenticated, false);
+        to_exchange(&mut s);
+        let (a, b) = (BundleId::new(), BundleId::new());
+        assert_eq!(
+            s.on_remote(EncounterMessage::Offer { ids: vec![a] }),
+            Ok(Event::Offered(vec![a]))
+        );
+        assert_eq!(s.request(vec![b]), Err(EncounterError::NotOffered));
+        assert_eq!(
+            s.request(vec![a]),
+            Ok(EncounterMessage::Request { ids: vec![a] })
+        );
+        assert_eq!(s.request(vec![a, a]), Err(EncounterError::DuplicateRequest));
+
+        let mut s = session(PeerAuth::Authenticated, false);
+        to_exchange(&mut s);
+        let many: Vec<_> = (0..=MAX_OFFER_IDS).map(|_| BundleId::new()).collect();
+        assert_eq!(
+            s.on_remote(EncounterMessage::Offer { ids: many }),
+            Err(EncounterError::OfferTooLarge)
+        );
+
+        let mut s = session(PeerAuth::Authenticated, false);
+        assert_eq!(
+            s.offer(vec![]),
+            Err(EncounterError::NotInExchange),
+            "no offers before the exchange"
+        );
+    }
+
+    fn item(priority: crate::types::DtnPriority, size: u32, class: TrafficClass) -> OfferItem {
+        OfferItem {
+            candidate: OfferCandidate {
+                id: BundleId::new(),
+                priority,
+                expires_at_millis: 1_000_000,
+                replication_budget: 4,
+                size_bytes: size,
+            },
+            class,
+        }
+    }
+
+    #[test]
+    fn the_offer_is_what_the_peer_lacks_shaped_by_the_contact_small_critical_first() {
+        use crate::scheduler::BandwidthClass;
+        use crate::types::DtnPriority;
+        use std::time::Duration;
+
+        let sos = item(DtnPriority::Sos, 300, TrafficClass::Critical);
+        let text = item(DtnPriority::Normal, 900, TrafficClass::Text);
+        let giant = item(DtnPriority::Normal, 3 << 20, TrafficClass::BulkChunk);
+        let already_there = item(DtnPriority::Normal, 500, TrafficClass::Text);
+
+        let mut s = session(PeerAuth::Authenticated, false);
+        s.on_remote(EncounterMessage::Hello { version: 1 }).unwrap();
+        s.on_remote(EncounterMessage::Capabilities {
+            descriptors: caps(false),
+        })
+        .unwrap();
+        s.on_remote(EncounterMessage::Inventory(InventorySummary::RecentIds(
+            vec![already_there.candidate.id],
+        )))
+        .unwrap();
+
+        let all = [
+            giant.clone(),
+            text.clone(),
+            already_there.clone(),
+            sos.clone(),
+        ];
+        // A seconds-long contact on a slow link: only small things, critical before text,
+        // nothing the peer already has, and the giant file never starts.
+        let brief = EncounterCapacity {
+            max_bytes: 10 << 20,
+            estimated_duration: Some(Duration::from_secs(5)),
+            bandwidth_class: BandwidthClass::Low,
+        };
+        let msg = s
+            .plan_offer(&all, 0, &brief, &SchedulerPolicy::default())
+            .unwrap();
+        assert_eq!(
+            msg,
+            EncounterMessage::Offer {
+                ids: vec![sos.candidate.id, text.candidate.id]
+            }
+        );
+        // The offer is registered: the peer may now request those, and only those.
+        assert!(s
+            .on_remote(EncounterMessage::Request {
+                ids: vec![sos.candidate.id]
+            })
+            .is_ok());
+        assert_eq!(
+            s.on_remote(EncounterMessage::Request {
+                ids: vec![giant.candidate.id]
+            }),
+            Err(EncounterError::NotOffered)
+        );
     }
 }

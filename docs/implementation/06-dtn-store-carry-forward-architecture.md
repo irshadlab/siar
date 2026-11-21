@@ -4,7 +4,7 @@ Source spec: `sys-arch/06-dtn-store-carry-forward-architecture.md` — 192 numbe
 
 ## Implementation status
 
-**~92/192 (48%) sections.** Substantial progress across 7 rounds; 150 tests pass. Clippy `-D warnings` and fmt clean. Round 7 added +4 sections (§27-28, 32-33) implementing the sans-IO encounter session protocol and deterministic peer utility scoring.
+**~92/192 (48%) sections.** Substantial progress across 7 rounds; 153 tests pass. Clippy `-D warnings` and fmt clean. Round 7 added +4 sections (§27-31, 32-33) implementing the sans-IO encounter session protocol with offer/request exchange and deterministic peer utility scoring.
 
 ## Implementing crate(s)
 
@@ -57,14 +57,14 @@ Capability negotiation integration and privacy-preserving encounter history:
 
 **Verification**: 15 new tests, 134/134 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
 
-### Round 7 (2026-11-21) — §27-28, §32-33
+### Round 7 (2026-11-21) — §27-31, §32-33
 
-Encounter session state machine and deterministic peer utility scoring:
+Encounter session state machine with wire offer/request exchange and deterministic peer utility scoring:
 
-- **§27 Encounter Protocol, §28 Encounter Identity**: new `encounter.rs` — sans-IO state machine for an encounter session (`EncounterSession`), strictly enforcing protocol phase ordering (`HELLO` → capability exchange → inventory summary → bundle request → transfer → acknowledgement), bounded deserialization of remote sizes, "do not dump all bundles" enforcement (only requested bundles may be sent and only once), and identity-based access control (sensitive bundles require authenticated peer; policy gates opaque relay).
-- **§32 Peer Utility Score, §33 Destination Likelihood**: new `peer_utility.rs` — pure integer permille scoring (`peer_utility_score`, 0..=1000) combining destination likelihood, gateway probability, historical encounter usefulness (`encounter_history`), available storage, connectivity quality, and energy state, penalized by congestion. Provides stable, deterministic `rank_peers()` to allocate spray budgets.
+- **§27 Encounter Protocol, §28 Encounter Identity, §29-31 Inventory Summary, Selection & Offer Exchange**: `encounter.rs` — sans-IO state machine for an encounter session (`EncounterSession`), strictly enforcing protocol phase ordering (`HELLO` → capability exchange → inventory summary → offer → request → transfer → acknowledgement), bounded deserialization of remote sizes, anti-probing enforcement (peers may only request bundles that were explicitly offered), contact-duration-shaped offers via `plan_offer` (`inventory::select_missing` + `scheduler::plan_encounter`), and identity-based access control (sensitive bundles require authenticated peer; policy gates opaque relay).
+- **§32 Peer Utility Score, §33 Destination Likelihood**: `peer_utility.rs` — pure integer permille scoring (`peer_utility_score`, 0..=1000) combining destination likelihood, gateway probability, historical encounter usefulness (`encounter_history`), available storage, connectivity quality, and energy state, penalized by congestion. Provides stable, deterministic `rank_peers()` to allocate spray budgets.
 
-**Verification**: 16 new tests, 150/150 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
+**Verification**: 19 new tests across Round 7 additions, 153/153 total in `siar-dtn-bundle`. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
 
 ## Known gaps / open questions
 

@@ -188,6 +188,21 @@
 //! one).
 
 //!
+//! ## Round N+2 — §27-28, 32-33
+//!
+//! - [`encounter`] — §27-28: a sans-IO session for one encounter
+//!   (HELLO → capability exchange → inventory → request → transfer → stored).
+//!   Out-of-order or malformed messages close the session; every peer-supplied
+//!   size is bounded before use; a bundle may be sent only if it was
+//!   *requested* and only once (the enforced form of "do not immediately dump
+//!   all bundles"); sensitive bundles need an authenticated peer, opaque relay
+//!   traffic reaches an unknown peer only if policy allows. §29-31's summary
+//!   and selection already lived in [`inventory`].
+//! - [`peer_utility`] — §32-33: the deterministic integer score
+//!   (destination likelihood, gateway, usefulness from [`encounter_history`],
+//!   storage, connectivity, energy, minus congestion) and a stable ranking
+//!   whose output order decides who gets a limited spray budget.
+//!
 //! ## Round N+1 — §34-35, 74, 82, 123
 //!
 //! - [`capability_gate`] — §123 "routing chooses only common capabilities" and
@@ -208,6 +223,7 @@ pub mod bundle;
 pub mod cancel;
 pub mod capability_gate;
 pub mod dedup;
+pub mod encounter;
 pub mod encounter_history;
 pub mod events;
 pub mod eviction;
@@ -216,6 +232,7 @@ pub mod forwarding;
 pub mod inventory;
 pub mod lifetime;
 pub mod payload;
+pub mod peer_utility;
 pub mod priority_authorization;
 pub mod routing_bridge;
 pub mod scheduler;

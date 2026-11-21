@@ -187,12 +187,28 @@
 //! it has no `siar_domain` dependency despite `EventOrigin` needing
 //! one).
 
+//!
+//! ## Round N+1 — §34-35, 74, 82, 123
+//!
+//! - [`capability_gate`] — §123 "routing chooses only common capabilities" and
+//!   §74 "a gateway is a hint": each encountered peer arrives with its
+//!   negotiated `dtn/1` plan (`siar_capability::fallback::DtnPlan`); peers that
+//!   cannot take *this* bundle (blob chunks without blob relay, over the peer's
+//!   negotiated size, a gateway claim without negotiated hand-off) are removed
+//!   before the unchanged [`forwarding::decide_forwarding`] runs. "Nobody
+//!   capable right now" is reported with its reasons, never as a silent hold.
+//! - [`encounter_history`] — §34-35 bounded, coarse, local, retention-limited
+//!   history (not serializable, redacted `Debug`) and §82's deliberately
+//!   pessimistic contact-duration estimate feeding [`scheduler::EncounterCapacity`].
+//!
 pub mod ack;
 pub mod admission;
 pub mod bloom;
 pub mod bundle;
 pub mod cancel;
+pub mod capability_gate;
 pub mod dedup;
+pub mod encounter_history;
 pub mod events;
 pub mod eviction;
 pub mod forward_history;

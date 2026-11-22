@@ -7,7 +7,7 @@
 //! built — that module's own top doc comment says outright "construct
 //! only, never append," and `ROADMAP.md`'s own §36/§95 rows confirm
 //! nothing in this workspace ever did either. This crate is that
-//! caller — same shape [`siar-file-transfer-service`] already is for
+//! caller — same shape `siar-file-transfer-service` already is for
 //! §34: DECIDE (`BundleState::transition`) then, only on success,
 //! RECORD (`DtnEvent` → `append_with_retry`).
 //!
@@ -36,19 +36,40 @@
 //! illegal move for either event exactly like any other; they simply
 //! produce `Ok` with nothing recorded, rather than an error.
 //!
+//! ## Durability and recovery (§177)
+//!
+//! Every transition is DECIDE, then RECORD, and what a failed RECORD means
+//! depends on the event's durability class:
+//!
+//! - **Durable events** (created, stored, destination reached, acknowledged,
+//!   completed, expired, cancelled): if the event log does not accept the
+//!   append, the call returns [`DtnBundleError::NotDurable`] and the in-memory
+//!   state is rolled back to what it was. A caller must never acknowledge a
+//!   bundle to a relay on the strength of a transition that did not reach the
+//!   log; the retry is clean.
+//! - **Best-effort events** (a hop, an eviction): a failed append is logged
+//!   and forgiven. DTN is already lossy by design, and a lost hop record
+//!   causes at most a redundant re-forward.
+//!
+//! The `states` map is still process memory, but it is no longer lost on a
+//! crash: [`DtnBundleService::recover_from_log`] rebuilds it at start-up by
+//! folding the DTN events in log order (foreign events skipped by type,
+//! undecodable DTN ones counted in the [`RecoveryReport`], never fatal; bundles
+//! already known are left alone, so it is idempotent). A bundle that was
+//! `Eligible` before the crash recovers as `Stored`, because eligibility writes
+//! no event; the scheduler re-derives it.
+//!
 //! ## What this closes, and what it doesn't
 //!
-//! Closes §36/§95's "no real caller" gap for DTN bundles, the same
-//! half-closed shape as the files/identity rounds: a real, tested
-//! decide→record path exists; nothing in this workspace's uploaded
-//! `apps/*`, or in `siar-dtn-bundle`/`siar-dtn` themselves, calls
-//! [`DtnBundleService`] yet, and [`DtnBundleService`]'s own `states`
-//! map is process-memory only (same caveat
-//! `siar-file-transfer-service`'s own doc comment already states, for
-//! the same reason). §37 (Emergency) has the identical gap under a
-//! fifth domain, still open after this.
+//! Closes §36/§95's "no real caller" gap for DTN bundles with a real, tested
+//! decide→record path, and §177's persist-before-ACK and restart guarantees.
+//! Nothing in this workspace's `apps/*`, or in `siar-dtn-bundle`/`siar-dtn`
+//! themselves, calls [`DtnBundleService`] yet, so no caller exists that could
+//! be affected by `NotDurable`; the first real one (the transport glue) must
+//! treat it as "not stored, do not ACK". §37 (Emergency) has the identical gap
+//! under a fifth domain, still open after this.
 
-use siar_dtn_bundle::events::DtnEvent;
+use siar_dtn_bundle::events::{decode_dtn_event, DtnEvent};
 use siar_dtn_bundle::state::{BundleEvent, BundleState, InvalidBundleTransition};
 use siar_dtn_bundle::types::{BundleId, DtnDestination, DtnPriority, PayloadTypeId};
 use siar_event_log::{append_with_retry, EventId, EventOrigin, EventStore};
@@ -68,6 +89,24 @@ pub enum DtnBundleError {
     UnknownBundle(BundleId),
     #[error(transparent)]
     InvalidTransition(#[from] InvalidBundleTransition),
+    /// §177: a durable lifecycle fact could not be written to the event log. The
+    /// in-memory state was rolled back, so the caller must not acknowledge the
+    /// bundle to a relay (it is not safely stored) and may retry.
+    #[error("bundle {0}: the event log did not accept a durable event")]
+    NotDurable(BundleId),
+    #[error("could not read the event log to recover: {0}")]
+    Recovery(String),
+}
+
+/// What [`DtnBundleService::recover_from_log`] found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct RecoveryReport {
+    /// Bundles whose state was rebuilt.
+    pub recovered: usize,
+    /// DTN events that could not be decoded (unknown schema, corrupt payload) and were skipped.
+    pub skipped_malformed: usize,
+    /// Bundles already live in memory, left untouched.
+    pub already_known: usize,
 }
 
 /// The real caller — see this module's own doc comment.
@@ -130,16 +169,23 @@ impl DtnBundleService {
             }
             states.insert(bundle_id, BundleState::Created);
         }
-        self.record(
-            DtnEvent::BundleCreated {
-                bundle_id,
-                destination,
-                priority,
-                payload_type,
-            },
-            origin,
-        )
-        .await;
+        if self
+            .record(
+                DtnEvent::BundleCreated {
+                    bundle_id,
+                    destination,
+                    priority,
+                    payload_type,
+                },
+                origin,
+            )
+            .await
+            .is_err()
+        {
+            // Not persisted, so it does not exist: a retry is a clean create.
+            self.states.lock().expect("state lock").remove(&bundle_id);
+            return Err(DtnBundleError::NotDurable(bundle_id));
+        }
         Ok(BundleState::Created)
     }
 
@@ -171,7 +217,15 @@ impl DtnBundleService {
             .expect("state lock")
             .insert(bundle_id, next);
         for dtn_event in events {
-            self.record(dtn_event, origin).await;
+            if self.record(dtn_event, origin).await.is_err() {
+                // The transition did not reach the log: put the old state back
+                // rather than report progress that a restart would not see.
+                self.states
+                    .lock()
+                    .expect("state lock")
+                    .insert(bundle_id, current);
+                return Err(DtnBundleError::NotDurable(bundle_id));
+            }
         }
         Ok(next)
     }
@@ -180,24 +234,82 @@ impl DtnBundleService {
     /// every sibling real caller in this workspace already uses — see
     /// `siar-file-transfer-service`'s own `record` for the full
     /// reasoning.
-    async fn record(&self, event: DtnEvent, origin: EventOrigin) {
+    /// Appends `event`. A failure matters only for events that must survive a
+    /// restart: `BestEffort` ones (a hop, an eviction) are redundant bookkeeping
+    /// in a lossy domain and are logged and forgiven; anything stricter is an
+    /// error the caller must see (§177 "persisted before the relay ACK").
+    async fn record(&self, event: DtnEvent, origin: EventOrigin) -> Result<(), ()> {
         let Some(store) = self.event_log.as_deref() else {
-            return;
+            return Ok(());
         };
+        let must_persist = event.durability_class() != siar_event_log::DurabilityClass::BestEffort;
         let stream_id = event.stream_id();
         let new_event = event.into_new_event(EventId::new(), origin, None, None);
-        if let Err(e) =
-            append_with_retry(store, stream_id, new_event, EVENT_LOG_APPEND_MAX_ATTEMPTS).await
-        {
-            tracing::warn!(error = %e, "failed to record DTN bundle event to the event log");
+        match append_with_retry(store, stream_id, new_event, EVENT_LOG_APPEND_MAX_ATTEMPTS).await {
+            Ok(_) => Ok(()),
+            Err(e) if must_persist => {
+                tracing::warn!(error = %e, "failed to record a durable DTN bundle event");
+                Err(())
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "failed to record a best-effort DTN bundle event");
+                Ok(())
+            }
         }
+    }
+
+    /// §177 crash recovery: rebuild bundle states from the event log. Call once
+    /// at start-up, before serving. Events are folded in log order, so the last
+    /// durable fact about a bundle wins; foreign events are skipped by type and
+    /// undecodable DTN ones are counted, not fatal. Bundles already known in
+    /// memory are left alone. A recovered bundle is never `Eligible` (that
+    /// state writes no event): the caller re-derives eligibility.
+    pub async fn recover_from_log(&self) -> Result<RecoveryReport, DtnBundleError> {
+        const PAGE: usize = 1024;
+        let Some(store) = self.event_log.as_deref() else {
+            return Ok(RecoveryReport::default());
+        };
+        let mut rebuilt: HashMap<BundleId, BundleState> = HashMap::new();
+        let mut report = RecoveryReport::default();
+        let mut after = siar_event_log::ids::LocalLogOffset(0);
+        loop {
+            let page = store
+                .read_log(after, PAGE)
+                .await
+                .map_err(|e| DtnBundleError::Recovery(e.to_string()))?;
+            let Some(last) = page.last() else { break };
+            after = last.local_offset;
+            for ev in &page {
+                let env = &ev.envelope;
+                if !siar_dtn_bundle::events::is_dtn_event_type(env.event_type) {
+                    continue;
+                }
+                match decode_dtn_event(env.schema_version, &env.payload) {
+                    Ok(e) => {
+                        rebuilt.insert(e.bundle_id(), e.resulting_state());
+                    }
+                    Err(_) => report.skipped_malformed += 1,
+                }
+            }
+        }
+        let mut states = self.states.lock().expect("state lock");
+        for (id, state) in rebuilt {
+            match states.entry(id) {
+                std::collections::hash_map::Entry::Occupied(_) => report.already_known += 1,
+                std::collections::hash_map::Entry::Vacant(v) => {
+                    v.insert(state);
+                    report.recovered += 1;
+                }
+            }
+        }
+        Ok(report)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use siar_dtn_bundle::events::{bundle_stream_id, decode_dtn_event};
+    use siar_dtn_bundle::events::bundle_stream_id;
     use siar_dtn_bundle::types::{BroadcastScope, RouteToken};
     use siar_event_log::InMemoryEventStore;
 
@@ -417,5 +529,223 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(state, BundleState::Created);
+    }
+
+    // ---------------------------------------------------------------- §177
+
+    use siar_event_log::{FaultInjectingEventStore, FaultMode};
+
+    fn faulty() -> Arc<FaultInjectingEventStore<InMemoryEventStore>> {
+        Arc::new(FaultInjectingEventStore::new(InMemoryEventStore::new()))
+    }
+
+    async fn new_bundle(svc: &DtnBundleService) -> BundleId {
+        let id = BundleId::new();
+        svc.create_bundle(
+            id,
+            sample_destination(),
+            DtnPriority::Normal,
+            PayloadTypeId(1),
+            EventOrigin::System,
+        )
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn step(svc: &DtnBundleService, id: BundleId, e: BundleEvent) -> BundleState {
+        svc.apply(id, e, EventOrigin::System).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_durable_event_that_cannot_be_logged_is_an_error_and_rolls_the_state_back() {
+        let log = faulty();
+        let svc = DtnBundleService::new().with_event_log(log.clone());
+        let id = new_bundle(&svc).await;
+
+        log.arm(FaultMode::FailBeforeAppend);
+        let err = svc
+            .apply(id, BundleEvent::PersistDurably, EventOrigin::System)
+            .await;
+        assert_eq!(
+            err,
+            Err(DtnBundleError::NotDurable(id)),
+            "the relay must not be told it is stored"
+        );
+        assert_eq!(
+            svc.current_state(id),
+            Some(BundleState::Created),
+            "state rolled back"
+        );
+        // The retry is clean.
+        assert_eq!(
+            step(&svc, id, BundleEvent::PersistDurably).await,
+            BundleState::Stored
+        );
+
+        // A creation that cannot be logged does not exist at all.
+        log.arm(FaultMode::FailBeforeAppend);
+        let other = BundleId::new();
+        let r = svc
+            .create_bundle(
+                other,
+                sample_destination(),
+                DtnPriority::Normal,
+                PayloadTypeId(1),
+                EventOrigin::System,
+            )
+            .await;
+        assert_eq!(r, Err(DtnBundleError::NotDurable(other)));
+        assert_eq!(svc.current_state(other), None);
+        assert!(svc
+            .create_bundle(
+                other,
+                sample_destination(),
+                DtnPriority::Normal,
+                PayloadTypeId(1),
+                EventOrigin::System
+            )
+            .await
+            .is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_lost_best_effort_event_is_forgiven() {
+        let log = faulty();
+        let svc = DtnBundleService::new().with_event_log(log.clone());
+        let id = new_bundle(&svc).await;
+        step(&svc, id, BundleEvent::PersistDurably).await;
+        step(&svc, id, BundleEvent::BecomeEligible).await;
+        log.arm(FaultMode::FailBeforeAppend);
+        // A hop record is redundant bookkeeping in a lossy domain: forwarding proceeds.
+        assert_eq!(
+            step(&svc, id, BundleEvent::Forward).await,
+            BundleState::Forwarded
+        );
+    }
+
+    #[tokio::test]
+    async fn after_a_crash_the_states_are_rebuilt_from_the_log_and_duplicates_stay_refused() {
+        let log = Arc::new(InMemoryEventStore::new());
+        let (done, waiting, cancelled);
+        {
+            let svc = DtnBundleService::new().with_event_log(log.clone());
+            done = new_bundle(&svc).await;
+            for e in [
+                BundleEvent::PersistDurably,
+                BundleEvent::BecomeEligible,
+                BundleEvent::Forward,
+                BundleEvent::ReachDestination,
+                BundleEvent::Acknowledge,
+            ] {
+                step(&svc, done, e).await;
+            }
+            waiting = new_bundle(&svc).await;
+            step(&svc, waiting, BundleEvent::PersistDurably).await;
+            step(&svc, waiting, BundleEvent::BecomeEligible).await;
+            cancelled = new_bundle(&svc).await;
+            step(&svc, cancelled, BundleEvent::PersistDurably).await;
+            step(&svc, cancelled, BundleEvent::Cancel).await;
+        } // the process dies here: only the log survives
+
+        let svc = DtnBundleService::new().with_event_log(log.clone());
+        assert_eq!(
+            svc.current_state(done),
+            None,
+            "a fresh process knows nothing yet"
+        );
+        let report = svc.recover_from_log().await.unwrap();
+        assert_eq!(
+            report,
+            RecoveryReport {
+                recovered: 3,
+                skipped_malformed: 0,
+                already_known: 0
+            }
+        );
+        assert_eq!(svc.current_state(done), Some(BundleState::Acknowledged));
+        assert_eq!(svc.current_state(cancelled), Some(BundleState::Cancelled));
+        // It was Eligible before the crash; eligibility writes no event, so it is re-derived.
+        assert_eq!(svc.current_state(waiting), Some(BundleState::Stored));
+        assert_eq!(
+            step(&svc, waiting, BundleEvent::BecomeEligible).await,
+            BundleState::Eligible
+        );
+
+        // A resent copy of a bundle we already hold is refused, not stored twice.
+        let dup = svc
+            .create_bundle(
+                waiting,
+                sample_destination(),
+                DtnPriority::Normal,
+                PayloadTypeId(1),
+                EventOrigin::System,
+            )
+            .await;
+        assert_eq!(dup, Err(DtnBundleError::DuplicateBundle(waiting)));
+
+        // Recovery is idempotent and never overwrites live state.
+        let again = svc.recover_from_log().await.unwrap();
+        assert_eq!(
+            again,
+            RecoveryReport {
+                recovered: 0,
+                skipped_malformed: 0,
+                already_known: 3
+            }
+        );
+        assert_eq!(svc.current_state(waiting), Some(BundleState::Eligible));
+    }
+
+    #[tokio::test]
+    async fn recovery_skips_foreign_events_and_counts_undecodable_dtn_ones() {
+        use siar_event_log::ids::{EventTypeId, StreamId, Timestamp};
+        use siar_event_log::store::{AppendRequest, NewEvent};
+
+        let log = Arc::new(InMemoryEventStore::new());
+        let svc = DtnBundleService::new().with_event_log(log.clone());
+        let id = new_bundle(&svc).await;
+        step(&svc, id, BundleEvent::PersistDurably).await;
+
+        let raw = |ty: u32, payload: Vec<u8>| NewEvent {
+            event_id: EventId::new(),
+            event_type: EventTypeId(ty),
+            schema_version: 1,
+            created_at: Timestamp::now(),
+            origin: EventOrigin::System,
+            correlation_id: None,
+            causation_id: None,
+            payload,
+        };
+        // Someone else's event, and a DTN-typed one whose payload is garbage.
+        for (stream, ty, payload) in [
+            ("foreign/x", 7u32, vec![1, 2, 3]),
+            ("bundle/garbled", 301, vec![0xff; 5]),
+        ] {
+            log.append(AppendRequest {
+                stream_id: StreamId::from_name(stream),
+                expected_version: 0,
+                events: vec![raw(ty, payload)],
+            })
+            .await
+            .unwrap();
+        }
+
+        let fresh = DtnBundleService::new().with_event_log(log.clone());
+        let r = fresh.recover_from_log().await.unwrap();
+        assert_eq!(
+            r,
+            RecoveryReport {
+                recovered: 1,
+                skipped_malformed: 1,
+                already_known: 0
+            }
+        );
+        assert_eq!(fresh.current_state(id), Some(BundleState::Stored));
+        // Without an event log there is nothing to recover from, and that is not an error.
+        assert_eq!(
+            DtnBundleService::new().recover_from_log().await.unwrap(),
+            RecoveryReport::default()
+        );
     }
 }

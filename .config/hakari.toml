@@ -25,3 +25,12 @@ platforms = [
 
 # Write out exact versions rather than a semver range. (Defaults to false.)
 # exact-versions = true
+
+[traversal-excludes]
+third-party = [
+    { name = "openmls" },
+    { name = "openmls_basic_credential" },
+    { name = "openmls_memory_storage" },
+    { name = "openmls_rust_crypto" },
+    { name = "openmls_traits" },
+]

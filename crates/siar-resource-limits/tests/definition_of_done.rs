@@ -544,6 +544,7 @@ fn dod_16_restart_reconciles_persistent_reservations() {
             bytes: 100,
             owner: ResourceOwner::Files,
             expires_at_millis: 9_000,
+            critical_reserve_entitled: None,
         },
         DurableReservation {
             id: DurableResId(2),
@@ -551,6 +552,7 @@ fn dod_16_restart_reconciles_persistent_reservations() {
             bytes: 100,
             owner: ResourceOwner::Files,
             expires_at_millis: 9_000,
+            critical_reserve_entitled: None,
         },
     ];
     let input = RecoveryInput {

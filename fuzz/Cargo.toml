@@ -12,6 +12,7 @@ libfuzzer-sys = "0.4"
 siar-protocol = { path = "../crates/siar-protocol" }
 siar-runtime = { path = "../crates/siar-runtime" }
 siar-capability = { path = "../crates/siar-capability" }
+siar-dtn-bundle = { path = "../crates/siar-dtn-bundle" }
 
 [[bin]]
 name = "decode_frame"
@@ -37,6 +38,13 @@ bench = false
 [[bin]]
 name = "capability_decode"
 path = "fuzz_targets/capability_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dtn_wire"
+path = "fuzz_targets/dtn_wire.rs"
 test = false
 doc = false
 bench = false

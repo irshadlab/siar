@@ -1,0 +1,17 @@
+# Merge this block into your existing .config/hakari.toml (do not replace the file).
+# The openmls crates gate *trait items* behind features (`virtual-clients-draft`,
+# `extensions-draft`): turning one on for `openmls_traits` changes what
+# `OpenMlsCrypto` / `StorageProvider` require, so every implementor must be
+# compiled with the same set. Hakari's all-features simulation would switch the
+# draft features on for the whole workspace and break `FileStorage`
+# (crates/siar-crypto-mls/src/persistent_delegate.rs). Keep them out of
+# workspace-hack with *traversal*-excludes (not final-excludes: those leave
+# `cargo hakari verify` failing on aead's feature set).
+[traversal-excludes]
+third-party = [
+    { name = "openmls" },
+    { name = "openmls_basic_credential" },
+    { name = "openmls_memory_storage" },
+    { name = "openmls_rust_crypto" },
+    { name = "openmls_traits" },
+]

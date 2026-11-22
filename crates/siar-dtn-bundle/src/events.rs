@@ -172,6 +172,25 @@ impl DtnEvent {
         }
     }
 
+    /// The lifecycle state this event leaves a bundle in (§177 recovery folds a
+    /// stream of these). `BecomeEligible` and `Reject` write no event, so a
+    /// bundle that was `Eligible` when the process died recovers as `Stored`:
+    /// eligibility is recomputed, never trusted from before the crash.
+    pub fn resulting_state(&self) -> crate::state::BundleState {
+        use crate::state::BundleState as S;
+        match self {
+            Self::BundleCreated { .. } => S::Created,
+            Self::BundleStored { .. } => S::Stored,
+            Self::BundleForwarded { .. } => S::Forwarded,
+            Self::BundleDestinationReached { .. } => S::DestinationReached,
+            Self::BundleAcknowledged { .. } => S::Acknowledged,
+            Self::BundleCompleted { .. } => S::Completed,
+            Self::BundleExpired { .. } => S::Expired,
+            Self::BundleEvicted { .. } => S::Evicted,
+            Self::BundleCancelled { .. } => S::Cancelled,
+        }
+    }
+
     pub fn bundle_id(&self) -> BundleId {
         match self {
             Self::BundleCreated { bundle_id, .. }
@@ -219,6 +238,12 @@ impl DtnEvent {
             payload,
         }
     }
+}
+
+/// Is `t` one of this module's own event types? A recovery scan over the whole
+/// log must skip everyone else's events without trying to decode them.
+pub fn is_dtn_event_type(t: EventTypeId) -> bool {
+    (EVENT_TYPE_BUNDLE_CREATED.0..=EVENT_TYPE_BUNDLE_CANCELLED.0).contains(&t.0)
 }
 
 /// §9: bump this, and add a real `V2` decode branch to

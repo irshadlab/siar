@@ -118,6 +118,10 @@ pub struct StorageReservation {
     pub bytes: u64,
     pub owner: ResourceOwner,
     pub expires_at_millis: u64,
+    /// Whether this reservation was allowed to draw on the critical reserve
+    /// (see [`StorageReservations::reserve_as`]). A persisting caller must save
+    /// it, or a restart would re-derive it from the owner alone.
+    pub critical_reserve_entitled: bool,
 }
 
 /// §49's reservation lifecycle: reserve space before a large transfer
@@ -155,6 +159,13 @@ impl StorageReservations {
 
     pub fn reserved_bytes(&self) -> u64 {
         self.pending.values().map(|r| r.bytes).sum()
+    }
+
+    /// Whether the pending reservation `id` may use the critical reserve, for a
+    /// caller that persists it (`restart::DurableReservation`). `None` if the
+    /// reservation is unknown or has expired.
+    pub fn critical_reserve_entitled(&self, id: ReservationId) -> Option<bool> {
+        self.pending.get(&id).map(|r| r.critical_reserve_entitled)
     }
 
     fn purge_expired(&mut self, now_millis: u64) {
@@ -227,6 +238,7 @@ impl StorageReservations {
                 bytes,
                 owner,
                 expires_at_millis: now_millis.saturating_add(ttl_millis),
+                critical_reserve_entitled: may_use_critical_reserve,
             },
         );
         Ok(id)

@@ -188,6 +188,25 @@
 //! one).
 
 //!
+//! ## Round N+4 — §176-178
+//!
+//! - [`power_gate`] — §176: Part 25's `DtnPowerAdvice` turned into per-bundle
+//!   answers. Critical traffic is never power-gated (not even with relaying
+//!   `Off`); `Light` (saver) keeps critical, acks, text and small emergency
+//!   media and *delays* voice, thumbnails and bulk (delay, not drop), and
+//!   shrinks the encounter budget; `Normal`/`Heavy` relay everything. Tested
+//!   against the real `PowerAdvisor`: low battery scans less *and* relays less.
+//! - §177 lives in `siar-dtn-bundle-service`: a durable lifecycle event that
+//!   cannot be logged is now an error (`NotDurable`) with the in-memory state
+//!   rolled back, so a relay is never ACKed for a bundle that is not stored;
+//!   `recover_from_log` rebuilds bundle states after a crash. Helpers here:
+//!   `DtnEvent::resulting_state`, `events::is_dtn_event_type`.
+//! - [`fuzz_entry`] — §178: one entry point for the cargo-fuzz target
+//!   (`fuzz/dtn_wire`) and the in-tree tests, over the bundle header,
+//!   inventory/ack summaries, cancel, broadcast descriptor and encounter
+//!   messages, plus a session driver that asserts a peer is only ever granted
+//!   what was offered (mutation-checked).
+//!
 //! ## Round N+3 — storage wiring, §170-175, 179-181
 //!
 //! - [`storage_gate`] — §55-58 wired to Part 08's global reservations (§49):
@@ -251,10 +270,12 @@ pub mod events;
 pub mod eviction;
 pub mod forward_history;
 pub mod forwarding;
+pub mod fuzz_entry;
 pub mod inventory;
 pub mod lifetime;
 pub mod payload;
 pub mod peer_utility;
+pub mod power_gate;
 pub mod priority_authorization;
 pub mod routing_bridge;
 pub mod scheduler;

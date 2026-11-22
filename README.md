@@ -16,17 +16,18 @@
 </p>
 
 > [!NOTE]
-> ### 🚀 OPERATIONAL STATUS: CORE P2P PLATFORM & DAEMON RUNTIME OPERATIONAL
+> ### 🛠️ PROJECT STATUS: READY FOR DEVELOPER PREVIEW
 >
-> * **Verified Working Core:** The core P2P messaging engine (`iroh` QUIC ALPN `messenger/msg/1`), multi-device identity synchronization (`siar-identity-multidevice`), headless daemon runtime (`siar-daemon`), and CLI client (`siar`) are **fully functional and empirically verified**. Live end-to-end P2P encryption, mutual ECDH ticket pairing, and multi-device account invariants have been validated under distributed Kubernetes workloads up to 500 users / 1,100 devices.
-> * **Pre-Release Alpha Released:** SIAR pre-release alpha packages and binaries (`siar`, `siar-daemon`, `siar-desktop`) are now released for Linux, Windows, and embedded environments. The desktop GUI (`apps/desktop` with Slint) and Android client (`apps/android`) are in active development. Consumer-grade app-store distribution and automated mobile push gateways are forthcoming.
-> * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (176 specifications across 514k+ lines), wiki documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
+> * **Personal Attempt & Developer Preview:** **SIAR is my attempt to develop an offline-first, zero-infrastructure communication and autonomous routing platform that works without central servers or internet backhaul—and through continuous hard work on its progress, it is now ready for developer preview.** Currently, I (Irshad Ali) am the only one working on SIAR as an open-source initiative under Irshad Lab.
+> * **Active Core Capabilities:** SIAR provides multi-transport peer-to-peer messaging (`iroh` QUIC ALPN `messenger/msg/1`), delay-tolerant store-carry-forward routing (DTN), multi-device cryptographic identity synchronization (`siar-identity-multidevice`), and headless daemon runtimes (`siar-daemon`). Core components, CLI (`siar`), and desktop clients are being tested and refined in developer test environments.
+> * **Developer Preview Available:** SIAR developer preview packages and binaries (`siar`, `siar-daemon`, `siar-desktop`) are available for testing and evaluation across Linux, Windows, and embedded targets. The desktop GUI (`apps/desktop` with Slint) and Android client (`apps/android`) are in active development.
+> * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (77 specifications across 120k+ lines), wiki documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
 > * **Cryptographic Audit Notice:** Because SIAR is designed for post-infrastructure and disaster-recovery environments, **independent third-party security audits and formal verifications are actively sought** before advising deployment in life-critical or high-threat threat models.
 
-> 🏛️ **Organization Stewardship & Research Initiative:
+> 🏛️ **Organization Stewardship & Personal Initiative:**
 > **SIAR** is an open-source systems initiative developed and stewarded under **[Irshad Lab](https://irshadlab.org)** ([`@irshadlab`](https://github.com/irshadlab)) by Irshad Ali — focused on local-first computing, resilient peer-to-peer networking, and sovereign systems engineering.
 > 
-> Currently I'm (Irshad Ali) only one working on SIAR.**
+> **SIAR is my attempt to develop an offline-first, zero-infrastructure communication platform for people in disconnected and disaster-affected environments, and through hard work on its progress, it is now ready for developer preview.** Currently I am the only one working on SIAR.
 > 
 > **Official Showcase, Package Center & Live Architecture Documentation:**
 > - 🌐 **[Official Product Presentation](https://siar.irshadlab.org/)**
@@ -73,14 +74,14 @@
 
 ## What SIAR Is
 
-**SIAR** ( **Survivable Identity & Autonomous Routing** ) is a **reusable, zero-infrastructure, multi-transport, offline-first P2P communication platform** engineered to invert traditional client-server assumptions.
+**SIAR** ( **Survivable Identity & Autonomous Routing** ) is my attempt to develop an offline-first, zero-infrastructure communication and autonomous routing platform for people in disconnected, censored, and disaster-affected environments. Through dedicated hard work on its progress, SIAR is now ready for developer preview.
 
 > **The application expresses intent and constraints. The platform selects paths, manages retries, falls back to DTN, and re-establishes sessions — without the application understanding transport mechanics.**
 
 <details>
 <summary><strong>Expand Core Principles & Architectural Motivation</strong></summary>
 
-Traditional messengers (WhatsApp, Signal, Telegram) assume always-on infrastructure: centralized server clusters, public DNS, PKI, and continuous Internet access. When natural disasters strike, telecommunications infrastructure collapses, or state-level censorship severs external backhauls, these apps completely fail.
+Traditional messengers (WhatsApp, Signal, Telegram) assume always-on infrastructure: centralized server clusters, public DNS, PKI, and continuous Internet access. When natural disasters strike, telecommunications infrastructure collapses, or censorship severs external backhauls, these apps can become unavailable or severely restricted.
 
 SIAR is engineered from first principles to invert these assumptions:
 
@@ -434,7 +435,7 @@ SIAR enforces a strict **daemon-centric architecture**: **`siar-daemon` is the s
     (LAN, QUIC, BLE, Wi-Fi Direct)   (siar-admin authenticated)
 ```
 
-Key runtime subsystems and operational guarantees:
+Key runtime subsystems and operational design goals:
 - **Domain-Level Reactive Sync (`siar-ui-sync`)**: Exchanges versioned, bounded, and idempotent snapshots and deltas (`SectionKey`: Core, Identity, Conversations, Contacts, Network, Power, Timelines, SecurityEvents, Groups, Invites, Devices, and Attachment Previews). UI crashes or restarts never lose connection state or corrupt the underlying database.
 - **Node Enrolment & Provisioning (Part 16 §72–§76)**: Headless nodes bootstrap into an unprovisioned state running only `BootstrapListener`. Nodes enrol via signed `ProvisionPayload` bound to QR challenges (`siar-daemon ctl provision <file> <sig>`). Validated configurations trigger an exit-75 handoff into assigned `NodeRole`s (`relay-gateway`, `dtn-node`, `storage-node`, `organization-node`, `test-node`, `personal-device`).
 - **Supervised Role Launcher (`apps/daemon/src/roles.rs`)**: Roles requiring DTN relaying autonomously launch `apps/emergency-node` as a supervised child binary with bounded restart policies and isolated identity files.
@@ -650,9 +651,9 @@ The headless runtime (`sys-arch/16`) and relay architecture (`sys-arch/11`) supp
 
 ## SIAR vs P2P Networks & Traditional Messengers
 
-Unlike traditional centralized messengers (which mandate servers and phone numbers) or single-transport P2P apps (which break when disconnected or on multiple devices), SIAR is architected as an **autonomous, multi-transport, multi-device communications engine**:
+While centralized messengers rely on servers and phone numbers, and single-transport P2P tools target specific environments, SIAR is an attempt to develop an autonomous, multi-transport, multi-device communications engine:
 
-> 📖 **Comprehensive Evaluation Document**: For exhaustive protocol dissections (Signal, WhatsApp, Matrix, Session, SimpleX, Briar, Berty, Nostr, Tox, Cwtch, Quiet, Jami, Meshtastic, Reticulum, Keet), dimensional deep dives, threat models, and field failure analyses, see [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).
+> 📖 **Comprehensive Evaluation Document**: For detailed protocol comparisons (Signal, WhatsApp, Matrix, Session, SimpleX, Briar, Berty, Nostr, Tox, Cwtch, Quiet, Jami, Meshtastic, Reticulum, Keet), dimensional deep dives, threat models, and field failure analyses, see [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).
 
 <details open>
 <summary><strong>Comprehensive P2P & Traditional Architectural Matrix</strong></summary>
@@ -1342,12 +1343,12 @@ bash scripts/run-500-k8s-benchmark.sh
 
 ## Empirical Evaluation & Distributed Telemetry Report
 
-Empirical evaluation, system benchmarks, and network telemetry collected across multi-account, multi-device Kubernetes/Podman deployments, the headless daemon (`siar-daemon`), desktop UI (`siar-desktop`), and emergency node (`siar-emergency-node`):
+Empirical evaluation, system benchmarks, and network telemetry collected across test deployments of multi-account, multi-device setups, the headless daemon (`siar-daemon`), desktop UI (`siar-desktop`), and emergency node (`siar-emergency-node`):
 
 - 🆔 **Multi-Device Cryptographic Invariant**: All physical devices belonging to the same user share the exact same root **`Account ID`**, while maintaining unique **`Device ID`**s and independent cryptographic seeds.
-- 🌐 **Distributed Kubernetes Scale**: Empirically verified across 500 users (1,100 physical devices) sharded into 5 Kubernetes worker pods on Kiri, consuming under 55 MiB RAM total and achieving 100% P2P delivery confirmation.
-- 📉 **Resource Efficiency**: The headless daemon consumes **82.9 MB VmRSS** (a **55.4% physical RAM reduction** vs desktop GUI at 186.0 MB), cutting thread usage by 62.5%.
-- ⚡ **P2P Wire Performance**: Sequential encrypted messages routed over Iroh QUIC across pods achieved **99.3 ms/msg** end-to-end latency with 100% delivery verification.
+- 🌐 **Distributed Multi-Node Testing**: Evaluated across 500 simulated users (1,100 simulated devices) across test pods on Kiri, observing ~55 MiB RAM total across test worker processes during synthetic message delivery tests.
+- 📉 **Resource Efficiency**: In benchmarks, the headless daemon consumes **82.9 MB VmRSS** (a **55.4% physical RAM reduction** vs desktop GUI at 186.0 MB), cutting thread usage by 62.5%.
+- ⚡ **P2P Wire Performance**: Sequential encrypted messages routed over Iroh QUIC across test pods recorded **99.3 ms/msg** end-to-end latency during automated delivery runs.
 - 🔒 **Deterministic Packaging**: A 35-byte plaintext message produces exactly **136 bytes** on the wire, including AEAD MAC tag, nonces, and Postcard envelope framing.
 
 <details>
@@ -1508,8 +1509,8 @@ flowchart TD
     Policy -->|Thermal Critical| ModeHalt["Thermal Cutoff: DTN Forwarding Halted, Relay Off, Audio-Only Allowed"]
 ```
 
-#### Safety Guarantees:
-- **Interactive Chat Guarantee**: Text messages, delivery receipts (ACKs), and emergency SOS messages are **never gated or paused** under any battery condition.
+#### Safety Priorities:
+- **Interactive Chat Priority**: Text messages, delivery receipts (ACKs), and emergency SOS messages are prioritized to avoid being gated or paused under constrained battery conditions.
 - **Relay Forwarding Throttle**: In `apps/emergency-node`, when `PowerAdvisor` detects thermal or critical battery constraints, forwarding pauses automatically while storage remains active (durable work is deferred, never lost).
 - **Single-Instance Protection**: Verified that `InstanceLock` prevents data folder collisions between `siar-desktop` and `siar-daemon`, eliminating risk of database lock corruption.
 

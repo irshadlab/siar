@@ -4,7 +4,7 @@ Source spec: `sys-arch/06-dtn-store-carry-forward-architecture.md` — 192 numbe
 
 ## Implementation status
 
-**~102/192 (53%) sections.** Substantial progress across 8 rounds; 169 tests pass. Clippy `-D warnings` and fmt clean. Round 8 added +10 sections (§49/55-58, §170-175, §179-181) wiring the two-tier storage admission gate and adding the deterministic network simulation test suite.
+**~105/192 (55%) sections.** Substantial progress across 9 rounds; 178 tests pass (172 unit + 6 simulation). Clippy `-D warnings` and fmt clean. Round 9 added +3 sections (§176, §177, §178) completing power-aware relaying, durability/recovery in `siar-dtn-bundle-service`, and the DTN wire fuzz harness.
 
 ## Implementing crate(s)
 
@@ -82,14 +82,26 @@ Storage reservation gate wiring and deterministic network simulation suite:
 
 **Verification**: 16 new tests in `siar-dtn-bundle` (10 in `storage_gate`, 6 in `tests/simulation.rs`) and 1 new test in `siar-resource-limits`, bringing `siar-dtn-bundle` to 169/169 tests and `siar-resource-limits` to 436/436 tests. Zero regressions in downstream crates (`siar-capability`, `siar-dtn-bundle-service`, `siar-testkit`, `siar-event-registry`, `siar-crash-recovery`).
 
+### Round 9 (2026-11-22) — §176, §177, §178
+
+Power-aware relaying, service crash durability, and DTN wire fuzzing:
+
+- **§176 Power-Aware Relaying & Battery Saver Advice**: new `power_gate.rs` — turns `siar_power::DtnPowerAdvice` into per-bundle scheduling decisions. Critical/SOS traffic is never power-gated (forwarded even when relay intensity is `Off`). Under `Light` (battery saver), forwards critical, ACKs, text, and small emergency media while delaying voice, thumbnails, and bulk chunks (delay, not drop). Under `Normal`/`Heavy`, forwards all traffic.
+- **§177 Event Log Durability & Crash Recovery**: updated `siar-dtn-bundle-service::lib.rs` and `siar-dtn-bundle::events.rs` (`resulting_state`, `is_dtn_event_type`). Distinguishes durable events (persisted before ACK; append failure returns `NotDurable` and rolls back in-memory state) from best-effort hop/eviction events. Implements `DtnBundleService::recover_from_log` to reconstruct active bundle states from the durable event log on startup.
+- **§178 Wire Fuzz Harness**: new `crates/siar-dtn-bundle/src/fuzz_entry.rs` and `fuzz/fuzz_targets/dtn_wire.rs` — validates that arbitrary input bytes never panic or over-allocate across all DTN wire types (bundles, inventory summaries, ACK summaries, cancels, broadcast scopes, encounter messages), and drives multi-message encounter sessions to verify peers are only ever granted offered bundles.
+- **Hakari Workspace Traversal Excludes**: added `hakari/hakari-traversal-excludes.toml` and updated `.config/hakari.toml` to prevent `openmls` crates from breaking trait implementations under Hakari feature unification.
+- **Critical Reserve Entitlement Persistence**: updated `siar-resource-limits::restart` and `storage` so durable storage reservations preserve explicit critical reserve entitlement across daemon restart.
+
+**Verification**: 9 new tests in `siar-dtn-bundle` (bringing it to 178 tests: 172 unit + 6 simulation), 4 new tests in `siar-dtn-bundle-service` (10 tests), and 2 new tests in `siar-resource-limits` (438 tests). Zero regressions across all affected and dependent crates.
+
 ## Known gaps / open questions
 
 - **Resolved reconciliation**: The former next.md-era `siar-dtn` crate has been retired into `siar-dtn-bundle` (seen-bundle dedup ported) and local quota-bounded storage in `apps/emergency-node` (see [`MIGRATION.md`](../MIGRATION.md)).
 - **Encounter protocol transport/daemon wiring** (§27-31, §189 Phase 3) — `encounter.rs` provides the sans-IO protocol state machine and `inventory.rs` provides summary/selection, but daemon transport connection wiring (calling `EncounterSession`) remains open.
-- **Storage gate daemon integration** (§55-58, §189 Phase 7) — `storage_gate.rs` now wires `StorageQuotas` and `PeerQuotaPolicy` to `siar-resource-limits::StorageReservations`; wiring `DtnStorageGate` into daemon runtime/service storage handlers remains open.
+- **Storage gate daemon integration** (§55-58, §189 Phase 7): `storage_gate.rs` now wires `StorageQuotas` and `PeerQuotaPolicy` to `siar-resource-limits::StorageReservations`; wiring `DtnStorageGate` into daemon runtime/service storage handlers remains open.
 - **No routing integration for gateway/route selection** (§189 Phase 5) — `routing_bridge` bridges policy *into* a bundle at construction; nothing calls `siar-routing-policy` for an actual route plan.
 - **No file/blob chunk carriage beyond the type-level reference** (§40-45, §189 Phase 6).
-- §176 battery-saver tests, §177 crash recovery integration tests, §178 fuzz targets for DTN wire types, and remaining prose/spec sections.
+- Transport/daemon wiring of the encounter session, storage_gate, and power_gate (nothing calls them yet), routing integration, running the dtn_wire fuzz target (needs nightly), and the rest of the §183+ phases/DoD.
 
 ## Note
 

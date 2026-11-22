@@ -57,6 +57,11 @@ pub struct DurableReservation {
     pub bytes: u64,
     pub owner: ResourceOwner,
     pub expires_at_millis: u64,
+    /// Whether it may draw on the critical reserve: `Some` when the caller said
+    /// so explicitly (`StorageReservations::reserve_as`), `None` for the
+    /// owner-derived default. Restoring honours it, so a bulk reservation does
+    /// not come back from a restart entitled to space meant for critical work.
+    pub critical_reserve_entitled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -201,7 +206,18 @@ pub fn restore_reservations(
     for id in &plan.restore {
         let Some(r) = by_id.get(id) else { continue };
         let remaining = r.expires_at_millis.saturating_sub(now_millis);
-        match store.reserve(r.bytes, r.owner.clone(), remaining, now_millis, true) {
+        let restored = match r.critical_reserve_entitled {
+            Some(entitled) => store.reserve_as(
+                r.bytes,
+                r.owner.clone(),
+                entitled,
+                remaining,
+                now_millis,
+                true,
+            ),
+            None => store.reserve(r.bytes, r.owner.clone(), remaining, now_millis, true),
+        };
+        match restored {
             Ok(rid) => out.restored.push((*id, rid)),
             Err(_) => out.did_not_fit.push(*id),
         }
@@ -264,6 +280,7 @@ mod tests {
             bytes,
             owner: ResourceOwner::Files,
             expires_at_millis: exp,
+            critical_reserve_entitled: None,
         }
     }
 
@@ -504,5 +521,68 @@ mod tests {
             cfg, before,
             "even the valid transfer setting was not applied"
         );
+    }
+
+    fn durable_dtn(id: u64, entitled: Option<bool>) -> DurableReservation {
+        DurableReservation {
+            id: DurableResId(id),
+            op: None,
+            bytes: 100,
+            owner: ResourceOwner::Dtn,
+            expires_at_millis: 1_000_000,
+            critical_reserve_entitled: entitled,
+        }
+    }
+
+    #[test]
+    fn a_restored_reservation_keeps_its_critical_reserve_entitlement() {
+        let plan = |ids: &[u64]| RecoveryPlan {
+            restore: ids.iter().map(|i| DurableResId(*i)).collect(),
+            ..RecoveryPlan::default()
+        };
+        // 1 000 bytes, 200 of them reserved for critical work, 850 already used:
+        // only the reserve's last 150 bytes remain, which a bulk reservation must not take.
+        let tight = || {
+            let mut s = StorageReservations::new(
+                1_000,
+                CriticalStorageReserve {
+                    reserved_bytes: 200,
+                },
+            );
+            s.set_used_bytes(850);
+            s
+        };
+        // Saved as "not entitled" (a bulk DTN relay copy): it does not fit after the restart either.
+        let mut s = tight();
+        let out = restore_reservations(&mut s, &[durable_dtn(1, Some(false))], &plan(&[1]), 0);
+        assert_eq!((out.restored.len(), out.did_not_fit.len()), (0, 1));
+        // Saved as entitled (an SOS): it comes back.
+        let mut s = tight();
+        let out = restore_reservations(&mut s, &[durable_dtn(2, Some(true))], &plan(&[2]), 0);
+        assert_eq!(out.restored.len(), 1);
+        // An old record with no entitlement keeps the owner-derived behaviour (`Dtn` is entitled).
+        let mut s = tight();
+        let out = restore_reservations(&mut s, &[durable_dtn(3, None)], &plan(&[3]), 0);
+        assert_eq!(out.restored.len(), 1);
+    }
+
+    #[test]
+    fn the_entitlement_can_be_read_back_from_a_live_reservation_for_persisting() {
+        let mut s = StorageReservations::new(
+            1_000,
+            CriticalStorageReserve {
+                reserved_bytes: 200,
+            },
+        );
+        let bulk = s
+            .reserve_as(100, ResourceOwner::Dtn, false, 1_000, 0, true)
+            .unwrap();
+        let sos = s
+            .reserve_as(100, ResourceOwner::Dtn, true, 1_000, 0, true)
+            .unwrap();
+        assert_eq!(s.critical_reserve_entitled(bulk), Some(false));
+        assert_eq!(s.critical_reserve_entitled(sos), Some(true));
+        s.cancel(bulk);
+        assert_eq!(s.critical_reserve_entitled(bulk), None);
     }
 }

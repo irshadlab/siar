@@ -232,6 +232,7 @@ pub fn recovery_plan(data: &[u8]) {
                 bytes: u64::from(t.u16()),
                 owner: crate::admission::ResourceOwner::Files,
                 expires_at_millis: u64::from(t.u16()),
+                critical_reserve_entitled: None,
             }),
             1 => input.work_queue.push(WorkEntry {
                 op: OpId(a),

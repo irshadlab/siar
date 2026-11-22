@@ -23,6 +23,8 @@ siar-capability = { path = "../siar-capability" }
 # `siar-resource-limits` for storage_gate.rs: DTN quotas (§55-58) are checked first, then the
 # space is reserved against Part 08's global storage budget (§49) before a body is received.
 siar-resource-limits = { path = "../siar-resource-limits" }
+# `siar-power` for power_gate.rs: Part 25's `DtnPowerAdvice` decides what relaying is worth the battery (§176).
+siar-power = { path = "../siar-power" }
 serde.workspace = true
 thiserror.workspace = true
 uuid.workspace = true

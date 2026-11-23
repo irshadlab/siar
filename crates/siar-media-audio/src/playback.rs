@@ -101,6 +101,21 @@ pub struct AudioPlayback {
 
 impl AudioPlayback {
     pub fn start(decoder_sample_rate: u32) -> Result<(Self, PlaybackQueue), PlaybackError> {
+        Self::start_inner(Some(decoder_sample_rate))
+    }
+
+    /// Opens the default output at whatever rate and channel count it offers and does *not*
+    /// require the decoder to match: the queue then expects interleaved samples at
+    /// `self.sample_rate` / `self.channels`. Pair it with
+    /// [`dsp::RenderConditioner`](crate::dsp::RenderConditioner), which resamples the decoded
+    /// 48 kHz audio to the device and feeds the echo canceller's reference.
+    pub fn start_at_device_rate() -> Result<(Self, PlaybackQueue), PlaybackError> {
+        Self::start_inner(None)
+    }
+
+    fn start_inner(
+        decoder_sample_rate: Option<u32>,
+    ) -> Result<(Self, PlaybackQueue), PlaybackError> {
         let host = cpal::default_host();
         let device = host
             .default_output_device()
@@ -110,11 +125,13 @@ impl AudioPlayback {
             .map_err(|e| PlaybackError::Cpal(e.to_string()))?;
 
         let device_rate = config.sample_rate();
-        if device_rate != decoder_sample_rate {
-            return Err(PlaybackError::SampleRateMismatch {
-                decoder_rate: decoder_sample_rate,
-                device_rate,
-            });
+        if let Some(decoder_rate) = decoder_sample_rate {
+            if device_rate != decoder_rate {
+                return Err(PlaybackError::SampleRateMismatch {
+                    decoder_rate,
+                    device_rate,
+                });
+            }
         }
         let channels = config.channels();
 
@@ -139,11 +156,15 @@ impl AudioPlayback {
             SampleFormat::F32 => device
                 .build_output_stream(
                     stream_config,
-                    move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
-                        let mut scratch = vec![0i16; out.len()];
-                        queue_for_callback.fill_or_silence(&mut scratch);
-                        for (dst, src) in out.iter_mut().zip(scratch.iter()) {
-                            *dst = *src as f32 / i16::MAX as f32;
+                    {
+                        // One reusable buffer: no allocation inside the audio callback.
+                        let mut scratch: Vec<i16> = Vec::new();
+                        move |out: &mut [f32], _: &cpal::OutputCallbackInfo| {
+                            scratch.resize(out.len(), 0);
+                            queue_for_callback.fill_or_silence(&mut scratch);
+                            for (dst, src) in out.iter_mut().zip(scratch.iter()) {
+                                *dst = *src as f32 / i16::MAX as f32;
+                            }
                         }
                     },
                     err_fn,

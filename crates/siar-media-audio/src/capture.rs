@@ -77,13 +77,13 @@ pub struct SharedPcmBuffer {
 }
 
 impl SharedPcmBuffer {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(VecDeque::new())),
         }
     }
 
-    fn push(&self, samples: &[i16]) {
+    pub(crate) fn push(&self, samples: &[i16]) {
         let mut buf = self.inner.lock().expect("pcm buffer lock poisoned");
         buf.extend(samples.iter().copied());
         // Bound the buffer so a stalled consumer (encoding loop wedged,
@@ -121,6 +121,19 @@ impl AudioCapture {
     /// capture should continue, dropping it stops the stream — and a
     /// `SharedPcmBuffer` the encoding loop pulls from.
     pub fn start() -> Result<(Self, SharedPcmBuffer), CaptureError> {
+        Self::start_inner(true)
+    }
+
+    /// Like [`start`](Self::start) but accepts any device rate that is a multiple of
+    /// 100 Hz (44.1 kHz and 96 kHz microphones included) and any channel count, and hands
+    /// the samples over untouched. Pair it with
+    /// [`dsp::CaptureConditioner`](crate::dsp::CaptureConditioner), which downmixes,
+    /// resamples to 48 kHz and runs echo cancellation, noise suppression and gain control.
+    pub fn start_any_rate() -> Result<(Self, SharedPcmBuffer), CaptureError> {
+        Self::start_inner(false)
+    }
+
+    fn start_inner(opus_rates_only: bool) -> Result<(Self, SharedPcmBuffer), CaptureError> {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
@@ -130,7 +143,12 @@ impl AudioCapture {
             .map_err(|e| CaptureError::Cpal(e.to_string()))?;
 
         let sample_rate = config.sample_rate();
-        if !OPUS_SUPPORTED_RATES.contains(&sample_rate) {
+        let rate_ok = if opus_rates_only {
+            OPUS_SUPPORTED_RATES.contains(&sample_rate)
+        } else {
+            sample_rate.is_multiple_of(100)
+        };
+        if !rate_ok {
             return Err(CaptureError::UnsupportedSampleRate(sample_rate));
         }
         let channels = config.channels();
@@ -154,15 +172,19 @@ impl AudioCapture {
             SampleFormat::F32 => device
                 .build_input_stream(
                     stream_config,
-                    move |data: &[f32], _: &cpal::InputCallbackInfo| {
-                        // Standard full-scale float-to-i16 conversion;
-                        // clamp guards against a device that (against
-                        // spec) hands back values outside [-1.0, 1.0].
-                        let converted: Vec<i16> = data
-                            .iter()
-                            .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16)
-                            .collect();
-                        buffer_for_callback.push(&converted);
+                    {
+                        // One reusable buffer: no allocation inside the audio callback.
+                        let mut converted: Vec<i16> = Vec::new();
+                        move |data: &[f32], _: &cpal::InputCallbackInfo| {
+                            // Standard full-scale float-to-i16 conversion; the clamp guards
+                            // against a device that hands back values outside [-1.0, 1.0].
+                            converted.clear();
+                            converted.extend(
+                                data.iter()
+                                    .map(|s| (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16),
+                            );
+                            buffer_for_callback.push(&converted);
+                        }
                     },
                     err_fn,
                     None,

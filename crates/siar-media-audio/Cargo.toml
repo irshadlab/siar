@@ -21,4 +21,20 @@ opus = "0.3"
 # any of our target platforms.
 cpal = "0.18"
 tracing.workspace = true
+thiserror.workspace = true
+# Voice DSP (Part 26). Chosen by measurement, see DSP_DECISIONS.md:
+#  * sonora    — pure-Rust port of WebRTC AudioProcessing: AEC3 + noise suppression + AGC2 + HPF
+#  * nnnoiseless — pure-Rust RNNoise (neural) for non-stationary noise, optional stage
+#  * rubato    — async resampling with live ratio adjustment for clock drift
+# All three are third-party crates that use `unsafe` internally (SIMD/FFT kernels); this crate's
+# own source stays unsafe-free.
+sonora = "0.3"
+nnnoiseless = "0.5"
+rubato = "5.1"
+audioadapter-buffers = "5"
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+# Reference-conformance tests only: a pure-Rust Opus we do *not* ship, kept as a regression
+# check so the "libopus stays the default" decision can be re-made when this crate matures.
+opus-rs = "0.1"

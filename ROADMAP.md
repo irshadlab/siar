@@ -81,7 +81,7 @@ Notice and dependency analysis built to determine the optimal sequence for remai
 | 04 Offline Event Log | 14 | ✅ Substantial | 28 Security/E2EE | 4 | 🟡 Substantial |
 | 05 File/Blob Subsystem | 14 | 🟡 Substantial (27 rounds) | 29 Realtime Calls | 2 | ⚪ |
 | 07 Capability Negotiation | 14 | 🟡 ~113/164 | 25 Android HW Media | 1 | ⚪ |
-| 17 Emergency Priority | 13 | 🟡 Partial crates | 26 Audio DSP | 1 | ⚪ |
+| 17 Emergency Priority | 13 | 🟡 Partial crates | 26 Audio DSP | 1 | 🟡 DSP front-end built (`siar-media-audio::dsp`: sonora AEC/NS/AGC, optional RNNoise, rubato); not yet wired into `siar-calls`' live pipeline, mobile CPU unmeasured |
 | 18 Network Diagnostics | 13 | ⚪ Diagnostics in runtime | 27 Android Build Automation | 1 | ⚪ |
 | 12 Multipath Networking | 11 | ⚪ | 31 Notifications | 1 | 🟡 Desktop sink |
 | 23 External Interop | 11 | ⚪ | 32 Search/Indexing | 1 | ⚪ |
@@ -107,7 +107,7 @@ Notice and dependency analysis built to determine the optimal sequence for remai
 6. **28 Security/E2EE**: Complete default OpenMLS pairwise migration and abuse gate ingress.
 7. **11 Relay Self-Hosted Infra** → **18 Network Diagnostics** → **23 External Interop** → **20 Embedded Linux Node**.
 8. **29 Realtime Calls** (wants stable ratchets/groups) → **30 Presence** → **31 Notifications** → **32 Search** → **33 Backup/Restore** GUI wizards.
-9. **Platform Media (25/26/27)**: Android hardware surface, audio DSP, and build automation.
+9. **Platform Media (25/26/27)**: Android hardware surface, audio DSP, and build automation. Audio DSP: crate choices and measurements are in `crates/siar-media-audio/DSP_DECISIONS.md`; remaining work is wiring the conditioners into the encode/decode threads, drift estimation, a listening test before choosing a default NS, and Android CPU/latency measurement.
 10. **19 FFI**: C-ABI bindings once APIs settle.
 11. **Ecosystem & Extensibility (21/22/23/24)**: WASM components, third-party extensions, and plugin ecosystem (deliberately lowest priority).
 

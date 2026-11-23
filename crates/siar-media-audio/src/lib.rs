@@ -7,14 +7,14 @@
 //! this workspace authoring its own C/C++). Nothing in this crate's own
 //! source is `unsafe`.
 //!
-//! Not included: sample-rate conversion (resampling) and jitter-buffer
-//! logic tying capture → encode → network → decode → playback into one
-//! pipeline. Those are `calls`-crate-level concerns (plan.md's own
-//! architecture already separates "media plane" from "jitter buffer"),
-//! and resampling specifically needs real DSP work this session isn't
-//! going to fake.
-
+//! Voice DSP lives in [`dsp`]: resampling (`rubato`), echo cancellation, noise
+//! suppression and gain control (`sonora`, optionally `nnnoiseless`), plus the
+//! conditioners that connect device capture/playback to the Opus path at any
+//! device rate. Choices and measurements: `DSP_DECISIONS.md`. Jitter-buffer logic tying
+//! capture → encode → network → decode → playback into one pipeline is still a
+//! `calls`-crate concern.
 pub mod capture;
+pub mod dsp;
 pub mod opus_codec;
 pub mod playback;
 

@@ -1,0 +1,20 @@
+[package]
+name = "siar-dsp-eval"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+sonora = "0.3"
+aec3 = "0.4"
+nnnoiseless = "0.5"
+rubato = "5.1"
+audioadapter-buffers = "5"
+opus-rs = "0.1"
+opus = "0.4"
+
+[profile.release]
+debug = false
+opt-level = 3
+
+# Standalone: not a member of the siar workspace.
+[workspace]

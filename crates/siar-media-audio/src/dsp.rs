@@ -217,12 +217,28 @@ pub struct FrontEndConfig {
 }
 
 impl Default for FrontEndConfig {
+    /// RNNoise for noise: under DNSMOS on real speech with realistic noise it was the best of
+    /// the six suppressor settings tried in all three noise types (+0.12 ± 0.10 OVRL over
+    /// sonora's Moderate, paired over 27 conditions), while sonora's classic NS only helped on
+    /// steady noise. **Provisional**: that is an estimator trained on human ratings, not a
+    /// listening test, and the effect is small (see `DSP_DECISIONS.md`). Costs about +10 ms and
+    /// roughly twice the CPU of the classic suppressor; use [`FrontEndConfig::eco`] on weak devices.
     fn default() -> Self {
         Self {
             high_pass: true,
             echo_cancellation: true,
-            noise_suppression: NoiseSuppression::WebRtc(NsLevel::Moderate),
+            noise_suppression: NoiseSuppression::Rnnoise,
             auto_gain: true,
+        }
+    }
+}
+
+impl FrontEndConfig {
+    /// Lowest-CPU chain: WebRTC's classic suppressor instead of RNNoise.
+    pub fn eco() -> Self {
+        Self {
+            noise_suppression: NoiseSuppression::WebRtc(NsLevel::Moderate),
+            ..Self::default()
         }
     }
 }
@@ -431,6 +447,146 @@ impl Default for ReferenceTap {
     fn default() -> Self {
         Self::new()
     }
+}
+
+// ──────────────────────────────────────────────── platform voice processing
+
+/// What the platform's own voice processing offers on this device (on Android: the answers of
+/// `AcousticEchoCanceler` / `NoiseSuppressor` / `AutomaticGainControl.isAvailable()`, obtained
+/// over JNI). There is no Rust crate for those Java effect classes; the Rust-side switch is the
+/// AAudio **input preset** (`ndk::audio::AudioStreamBuilder::input_preset`, Android 9+), which
+/// `cpal` does not expose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlatformEffects {
+    pub aec: bool,
+    pub ns: bool,
+    pub agc: bool,
+    /// This device model is on the list of devices whose hardware echo canceller has been
+    /// verified to be good. OEM implementations vary from excellent to absent-in-practice
+    /// and cannot be told apart from the API, so without a verdict the answer is "not trusted".
+    pub aec_trusted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptureInput {
+    /// Raw microphone (Android: `Unprocessed` preset): our own chain does everything.
+    Raw,
+    /// Platform voice processing engaged (Android: `VoiceCommunication` preset).
+    PlatformVoice,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoiceChainPlan {
+    pub input: CaptureInput,
+    /// What *our* software chain still has to do.
+    pub config: FrontEndConfig,
+    pub notes: Vec<&'static str>,
+}
+
+/// Decides who does what. Two rules carry it:
+///
+/// 1. **A job is done once.** Two echo cancellers (or two suppressors) in series fight each other
+///    and produce artefacts, so whatever the platform does, the software chain does not.
+/// 2. **Hardware only when proven.** Software is the default because its behaviour was measured
+///    and is the same on every device; the platform path is used only for a device whose
+///    hardware AEC is trusted, and then only for the jobs the platform actually offers.
+///
+/// This is policy, not measurement: no device-level quality data exists in this repository.
+pub fn plan_voice_chain(user: FrontEndConfig, platform: PlatformEffects) -> VoiceChainPlan {
+    if !(platform.aec && platform.aec_trusted) {
+        let note = if platform.aec {
+            "platform AEC exists but is not on the trusted list: raw input, software chain"
+        } else {
+            "no platform AEC: raw input, software chain"
+        };
+        return VoiceChainPlan {
+            input: CaptureInput::Raw,
+            config: user,
+            notes: vec![note],
+        };
+    }
+    let mut config = user;
+    let mut notes = vec!["trusted platform AEC: voice-communication input, no software AEC"];
+    config.echo_cancellation = false;
+    if platform.ns {
+        config.noise_suppression = NoiseSuppression::Off;
+        notes.push("platform noise suppression engaged: software suppression off");
+    } else if config.noise_suppression != NoiseSuppression::Off {
+        notes.push("platform has no noise suppression: software suppression kept");
+    }
+    if platform.agc {
+        config.auto_gain = false;
+        notes.push("platform gain control engaged: software AGC off");
+    }
+    VoiceChainPlan {
+        input: CaptureInput::PlatformVoice,
+        config,
+        notes,
+    }
+}
+
+// ───────────────────────────────────────────────────────────── clock drift
+
+/// Estimates how fast a device clock runs against wall time, in ppm, from
+/// `(wall ms, cumulative frames delivered)` observations (e.g. once per capture callback).
+///
+/// A least-squares slope over a long window rather than two end points: callbacks arrive in
+/// bursts, and end points would turn a few milliseconds of jitter into hundreds of ppm.
+/// Feed the *difference* between the capture and render estimates to
+/// [`CaptureConditioner::set_device_drift_ppm`], since the echo canceller only cares about
+/// the clocks relative to each other.
+pub struct ClockDriftEstimator {
+    nominal_hz: f64,
+    window_ms: u64,
+    obs: VecDeque<(f64, f64)>,
+}
+
+impl ClockDriftEstimator {
+    const MIN_SPAN_MS: f64 = 5_000.0;
+
+    pub fn new(nominal_hz: u32, window_ms: u64) -> Self {
+        Self {
+            nominal_hz: f64::from(nominal_hz),
+            window_ms: window_ms.max(10_000),
+            obs: VecDeque::new(),
+        }
+    }
+
+    /// Returns the estimate once at least five seconds of history exist. Bounded to ±5 000 ppm,
+    /// the same bound `set_drift_ppm` accepts: anything beyond is a different rate, not drift.
+    pub fn observe(&mut self, wall_ms: u64, cumulative_frames: u64) -> Option<f64> {
+        let t = wall_ms as f64;
+        self.obs.push_back((t, cumulative_frames as f64));
+        while self
+            .obs
+            .front()
+            .is_some_and(|(t0, _)| t - t0 > self.window_ms as f64)
+        {
+            self.obs.pop_front();
+        }
+        let (first, last) = (self.obs.front()?.0, self.obs.back()?.0);
+        if last - first < Self::MIN_SPAN_MS || self.obs.len() < 20 {
+            return None;
+        }
+        let n = self.obs.len() as f64;
+        let (mt, mf) = self
+            .obs
+            .iter()
+            .fold((0.0, 0.0), |a, (t, f)| (a.0 + t / n, a.1 + f / n));
+        let (num, den) = self.obs.iter().fold((0.0, 0.0), |a, (t, f)| {
+            (a.0 + (t - mt) * (f - mf), a.1 + (t - mt).powi(2))
+        });
+        if den <= 0.0 {
+            return None;
+        }
+        let frames_per_ms = num / den;
+        Some(((frames_per_ms / (self.nominal_hz / 1000.0) - 1.0) * 1e6).clamp(-5_000.0, 5_000.0))
+    }
+}
+
+/// How fast the capture clock runs relative to the render clock, in ppm.
+pub fn relative_drift_ppm(capture_ppm: f64, render_ppm: f64) -> f64 {
+    ((1.0 + capture_ppm / 1e6) / (1.0 + render_ppm / 1e6) - 1.0) * 1e6
 }
 
 // ───────────────────────────────────────────────────────────── conditioners
@@ -932,6 +1088,7 @@ mod tests {
             }),
             only(|c| c.noise_suppression = Rnnoise),
             only(|c| c.auto_gain = true),
+            FrontEndConfig::default(),
         ] {
             let (reported, measured) = (cfg.latency_ms(), measured_delay_ms(cfg));
             assert!(
@@ -1093,6 +1250,119 @@ mod tests {
         assert!(
             buf.pull_frame(123).is_some(),
             "the partial frame stays in the buffer for later"
+        );
+    }
+
+    // ------------------------------------------------- platform policy, drift, default
+
+    fn hw(aec: bool, ns: bool, agc: bool, trusted: bool) -> PlatformEffects {
+        PlatformEffects {
+            aec,
+            ns,
+            agc,
+            aec_trusted: trusted,
+        }
+    }
+
+    #[test]
+    fn software_is_the_default_unless_the_platform_aec_is_both_present_and_trusted() {
+        for p in [
+            hw(false, false, false, false),
+            hw(true, true, true, false),
+            hw(false, true, true, true),
+        ] {
+            let plan = plan_voice_chain(FrontEndConfig::default(), p);
+            assert_eq!(plan.input, CaptureInput::Raw, "{p:?}");
+            assert_eq!(
+                plan.config,
+                FrontEndConfig::default(),
+                "the software chain is untouched: {p:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_trusted_platform_aec_hands_over_exactly_the_jobs_the_platform_does() {
+        let plan = plan_voice_chain(FrontEndConfig::default(), hw(true, true, true, true));
+        assert_eq!(plan.input, CaptureInput::PlatformVoice);
+        assert!(
+            !plan.config.echo_cancellation
+                && plan.config.noise_suppression == NoiseSuppression::Off
+                && !plan.config.auto_gain
+        );
+
+        // AEC only: we keep our suppressor and gain control: no job is done twice, none is dropped.
+        let plan = plan_voice_chain(FrontEndConfig::default(), hw(true, false, false, true));
+        assert_eq!(plan.input, CaptureInput::PlatformVoice);
+        assert!(!plan.config.echo_cancellation);
+        assert_eq!(plan.config.noise_suppression, NoiseSuppression::Rnnoise);
+        assert!(plan.config.auto_gain);
+        assert!(!plan.notes.is_empty());
+    }
+
+    #[test]
+    fn the_planned_chain_never_runs_a_job_in_both_places() {
+        for mask in 0..16u8 {
+            let p = hw(mask & 1 != 0, mask & 2 != 0, mask & 4 != 0, mask & 8 != 0);
+            let plan = plan_voice_chain(FrontEndConfig::default(), p);
+            if plan.input == CaptureInput::PlatformVoice {
+                assert!(p.aec && !plan.config.echo_cancellation);
+                assert!(!(p.ns && plan.config.noise_suppression != NoiseSuppression::Off));
+                assert!(!(p.agc && plan.config.auto_gain));
+            }
+        }
+    }
+
+    /// Wall-clock observations of a device whose clock runs `ppm` fast, callbacks of 480 frames
+    /// arriving with +-`jitter_ms` of scheduling noise.
+    fn observe_device(ppm: f64, jitter_ms: f64, secs: u64) -> Option<f64> {
+        let mut est = ClockDriftEstimator::new(48_000, 30_000);
+        let mut rng = Rng(11);
+        let (mut last, mut frames) = (None, 0u64);
+        let rate = 48_000.0 * (1.0 + ppm / 1e6);
+        for k in 0..secs * 100 {
+            frames += 480;
+            let ideal_ms = frames as f64 / rate * 1000.0;
+            let t = (ideal_ms + (rng.unit() as f64 - 0.5) * 2.0 * jitter_ms).max(0.0) as u64;
+            last = est.observe(t, frames).or(last);
+            let _ = k;
+        }
+        last
+    }
+
+    #[test]
+    fn the_drift_estimator_finds_a_device_clock_error_through_scheduling_jitter() {
+        assert!(
+            observe_device(0.0, 3.0, 4).is_none(),
+            "no estimate before enough history"
+        );
+        for ppm in [0.0, 150.0, -300.0, 800.0] {
+            let got = observe_device(ppm, 5.0, 40).expect("estimate after 40 s");
+            assert!(
+                (got - ppm).abs() < 80.0,
+                "true {ppm:+} ppm, estimated {got:+.0} ppm"
+            );
+        }
+        assert!((relative_drift_ppm(500.0, 200.0) - 300.0).abs() < 1.0);
+        assert!(relative_drift_ppm(100.0, 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn the_default_chain_still_cancels_echo_with_rnnoise_and_agc_behind_the_aec() {
+        let n = 10 * SAMPLE_RATE as usize;
+        let far = speechlike(n, 1);
+        let echo = echo_of(&far);
+        let mut f = VoiceFrontEnd::new(FrontEndConfig::default());
+        let y = run(&mut f, &far, &echo);
+        let (a, b) = (4 * SAMPLE_RATE as usize, 7 * SAMPLE_RATE as usize);
+        let erle = db(power(&echo[a..b]) / power(&y[a..b]));
+        assert!(
+            erle > 25.0,
+            "default chain echo reduction only {erle:.1} dB"
+        );
+        assert_eq!(
+            FrontEndConfig::eco().noise_suppression,
+            NoiseSuppression::WebRtc(NsLevel::Moderate)
         );
     }
 }

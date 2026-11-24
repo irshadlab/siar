@@ -9,6 +9,7 @@ aec3 = "0.4"
 nnnoiseless = "0.5"
 rubato = "5.1"
 audioadapter-buffers = "5"
+tract-onnx = "0.23"
 opus-rs = "0.1"
 opus = "0.4"
 

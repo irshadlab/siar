@@ -554,6 +554,368 @@ fn aec3_crate_test() {
     println!("  frames produced {produced}/{}  ERLE 1-3 s {:5.1} dB  4-7 s {:5.1} dB   RTF {:.4}", n / FRAME, erle(FS, 3 * FS), erle(4 * FS, 7 * FS), secs / 10.0);
 }
 
+
+// ───────────────────────────── quality evaluation with clean references + DNSMOS ─────────────────────────────
+
+fn read_wav16(path: &str) -> Vec<f32> {
+    let b = std::fs::read(path).unwrap_or_else(|_| panic!("missing {path}"));
+    // find the "data" chunk
+    let mut i = 12;
+    while i + 8 <= b.len() {
+        let id = &b[i..i + 4];
+        let len = u32::from_le_bytes([b[i + 4], b[i + 5], b[i + 6], b[i + 7]]) as usize;
+        if id == b"data" { return b[i + 8..(i + 8 + len).min(b.len())].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0).collect(); }
+        i += 8 + len + (len & 1);
+    }
+    panic!("no data chunk in {path}");
+}
+
+fn resample_mono(x: &[f32], from: usize, to: usize) -> Vec<f32> {
+    use audioadapter_buffers::direct::InterleavedSlice;
+    use rubato::*;
+    let p = SincInterpolationParameters::new(128, WindowFunction::Blackman2).oversampling_factor(256).interpolation(SincInterpolationType::Quadratic);
+    let chunk = from / 100;
+    let mut rs = Async::<f32>::new_sinc(to as f64 / from as f64, 1.1, &p, chunk, 1, FixedAsync::Input).unwrap();
+    let cap = rs.output_frames_max();
+    let (mut ob, mut out, mut pos) = (vec![0.0f32; cap], Vec::new(), 0);
+    let mut padded = x.to_vec();
+    padded.extend(std::iter::repeat(0.0).take(chunk * 4));
+    while pos + rs.input_frames_next() <= padded.len() {
+        let need = rs.input_frames_next();
+        let inp = InterleavedSlice::new(&padded[pos..pos + need], 1, need).unwrap();
+        let mut o = InterleavedSlice::new_mut(&mut ob, 1, cap).unwrap();
+        let (ni, no) = rs.process_into_buffer(&inp, &mut o, None).unwrap();
+        out.extend_from_slice(&ob[..no]); pos += ni;
+    }
+    let d = rs.output_delay();
+    let want = x.len() * to / from;
+    out.into_iter().skip(d).take(want).collect()
+}
+
+fn dnsmos_model(path: &str) -> std::sync::Arc<tract_onnx::prelude::TypedRunnableModel> {
+    use tract_onnx::prelude::*;
+    tract_onnx::onnx().model_for_path(path).unwrap()
+        .with_input_fact(0, f32::fact([1, 144160]).into()).unwrap()
+        .into_optimized().unwrap().into_runnable().unwrap()
+}
+
+/// DNSMOS P.835 (raw model outputs: SIG, BAK, OVRL), averaged over 9.01 s windows, hop 1 s.
+/// Raw scale: only differences between conditions are meaningful, not the absolute values.
+fn dnsmos(model: &std::sync::Arc<tract_onnx::prelude::TypedRunnableModel>, x16: &[f32]) -> [f32; 3] {
+    use tract_onnx::prelude::*;
+    const W: usize = 144160;
+    let mut padded = x16.to_vec();
+    while padded.len() < W { let c = padded.clone(); padded.extend(c); }
+    let (mut acc, mut n) = ([0.0f32; 3], 0.0f32);
+    let mut start = 0;
+    while start + W <= padded.len() {
+        let t: Tensor = tract_ndarray::Array2::from_shape_vec((1, W), padded[start..start + W].to_vec()).unwrap().into();
+        let out = model.run(tvec!(t.into())).unwrap();
+        let v = out[0].to_plain_array_view::<f32>().unwrap();
+        let v: Vec<f32> = v.iter().copied().collect();
+        for k in 0..3 { acc[k] += v[k]; }
+        n += 1.0; start += 16_000;
+    }
+    [acc[0] / n, acc[1] / n, acc[2] / n]
+}
+
+/// SI-SDR (dB) of `est` against `clean`, after aligning by the lag (±300 samples) with the best correlation.
+fn si_sdr_aligned(clean: &[f32], est: &[f32]) -> f64 {
+    let n = clean.len().min(est.len());
+    let (lo, hi) = (8_000usize, n.saturating_sub(8_000));
+    let mut best = (f64::MIN, 0isize);
+    for lag in -300isize..=300 {
+        let mut c = 0.0f64;
+        for i in (lo..hi).step_by(2) { let j = (i as isize + lag) as usize; if j < est.len() { c += clean[i] as f64 * est[j] as f64; } }
+        if c > best.0 { best = (c, lag); }
+    }
+    let (mut ce, mut cc) = (0.0f64, 0.0f64);
+    for i in lo..hi { let j = (i as isize + best.1) as usize; if j < est.len() { ce += clean[i] as f64 * est[j] as f64; cc += (clean[i] as f64).powi(2); } }
+    let a = ce / cc.max(1e-12);
+    let (mut st, mut en) = (0.0f64, 0.0f64);
+    for i in lo..hi { let j = (i as isize + best.1) as usize; if j < est.len() { let t = a * clean[i] as f64; st += t * t; en += (est[j] as f64 - t).powi(2); } }
+    db(st / en.max(1e-30))
+}
+
+
+/// Log-spectral distance (dB, lower is better): phase-insensitive, so frequency-dependent group delay
+/// (as in sonora's band-split filterbank) is not punished. 512-sample frames at 16 kHz, speech-active frames only.
+fn lsd_aligned(clean: &[f32], est: &[f32]) -> f64 {
+    let n = clean.len().min(est.len());
+    let (lo, hi) = (8_000usize, n.saturating_sub(8_000));
+    let mut best = (f64::MIN, 0isize);
+    for lag in -300isize..=300 {
+        let mut c = 0.0f64;
+        for i in (lo..hi).step_by(2) { let j = (i as isize + lag) as usize; if j < est.len() { c += clean[i] as f64 * est[j] as f64; } }
+        if c > best.0 { best = (c, lag); }
+    }
+    let l = best.1;
+    const N: usize = 512; const HOP: usize = 256; const BINS: usize = 257;
+    let win: Vec<f32> = (0..N).map(|i| 0.5 - 0.5 * (2.0 * std::f32::consts::PI * i as f32 / N as f32).cos()).collect();
+    let (cos_t, sin_t): (Vec<f32>, Vec<f32>) = {
+        let mut c = vec![0.0f32; BINS * N]; let mut s = vec![0.0f32; BINS * N];
+        for k in 0..BINS { for t in 0..N { let a = 2.0 * std::f32::consts::PI * (k * t) as f32 / N as f32; c[k * N + t] = a.cos(); s[k * N + t] = a.sin(); } }
+        (c, s)
+    };
+    let spec = |x: &[f32], start: usize| -> Vec<f32> {
+        let mut out = vec![0.0f32; BINS];
+        for k in 0..BINS { let (mut re, mut im) = (0.0f32, 0.0f32); for t in 0..N { let v = x[start + t] * win[t]; re += v * cos_t[k * N + t]; im -= v * sin_t[k * N + t]; } out[k] = 10.0 * (re * re + im * im + 1e-10).log10(); }
+        out
+    };
+    let (mut acc, mut cnt) = (0.0f64, 0usize);
+    let mut start = lo;
+    while start + N + 400 < hi {
+        let c = &clean[start..start + N];
+        if power(c) > 1e-4 {
+            let a = spec(clean, start); let b = spec(est, (start as isize + l) as usize);
+            let d: f64 = a.iter().zip(&b).map(|(x, y)| ((x - y) as f64).powi(2)).sum::<f64>() / BINS as f64;
+            acc += d.sqrt(); cnt += 1;
+        }
+        start += HOP * 8; // every 8th frame is plenty (still ~35 frames per clip)
+    }
+    acc / cnt.max(1) as f64
+}
+
+fn active_power(x: &[f32]) -> f64 {
+    let fr: Vec<f64> = x.chunks(480).map(power).collect();
+    let mx = fr.iter().cloned().fold(0.0f64, f64::max);
+    let act: Vec<f64> = fr.into_iter().filter(|p| *p > mx * 1e-3).collect();
+    act.iter().sum::<f64>() / act.len().max(1) as f64
+}
+
+fn quality_eval() {
+    let dir = std::env::var("SPEECH_DIR").unwrap_or_else(|_| "/home/claude/speech".into());
+    let model = dnsmos_model(&format!("{dir}/sig_bak_ovr.onnx"));
+    let to48 = |v: Vec<f32>| resample_mono(&v, 16_000, 48_000);
+    let jfk = read_wav16(&format!("{dir}/jfk.wav"));
+    let ldc = read_wav16(&format!("{dir}/ldc.wav"));
+    let nh = read_wav16(&format!("{dir}/newhome.wav"));
+    let cat = |parts: &[&[f32]]| { let mut v = Vec::new(); for p in parts { v.extend_from_slice(p); v.extend(std::iter::repeat(0.0).take(2000)); } v };
+    let utts: Vec<(&str, Vec<f32>, Vec<f32>)> = vec![
+        ("jfk", jfk[..152_000.min(jfk.len())].to_vec(), cat(&[&ldc, &nh, &ldc])),          // babble = other speakers
+        ("mix1", cat(&[&nh, &ldc, &nh]), jfk.clone()),
+        ("mix2", cat(&[&ldc, &nh, &ldc]), jfk[40_000..].to_vec()),
+    ];
+    // target level: active speech at -26 dBFS rms
+    let level = |v: Vec<f32>| { let g = (10f64.powf(-26.0 / 10.0) / active_power(&v)).sqrt() as f32; v.into_iter().map(|x| x * g).collect::<Vec<f32>>() };
+    let n_target = 9 * 48_000 + 3_000;
+
+    let mut rng = Rng(2024);
+    let pink = |n: usize, rng: &mut Rng| -> Vec<f32> { // Paul Kellet pink filter
+        let (mut b0, mut b1, mut b2, mut b3, mut b4, mut b5, mut b6) = (0.0f32, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        (0..n).map(|_| { let w = rng.noise(); b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759; b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856; b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980; let o = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926; o }).collect()
+    };
+    let clicks = |n: usize, rng: &mut Rng| -> Vec<f32> {
+        let mut v = vec![0.0f32; n];
+        let mut i = 0usize;
+        while i < n { i += (FS as f32 * (0.08 + 0.5 * rng.unit())) as usize; // 2-10 events per second
+            let amp = 0.3 + 0.7 * rng.unit(); let ring = rng.unit() < 0.2; let f = 2500.0 + 2000.0 * rng.unit();
+            for k in 0..(FS / 10).min(n.saturating_sub(i)) { let t = k as f32 / FS as f32; let env = (-t / if ring { 0.03 } else { 0.006 }).exp();
+                v[i + k] += amp * env * if ring { (2.0 * std::f32::consts::PI * f * t).sin() } else { rng.noise() }; } }
+        v
+    };
+    let babble = |others: &[f32], n: usize| -> Vec<f32> {
+        let o48 = to48(others.to_vec());
+        (0..n).map(|i| { let l = o48.len(); (o48[i % l] + o48[(i + 40_000) % l] + o48[(i + 97_000) % l]) / 3.0 }).collect()
+    };
+
+    use sonora::config::NoiseSuppressionLevel as L;
+    type Proc = Box<dyn Fn(&[f32]) -> Vec<f32>>;
+    let sonora_p = |lvl: L| -> Proc { Box::new(move |x: &[f32]| { let mut apm = sonora_apm(false, Some(lvl), false); let silent = vec![0.0f32; x.len()]; run_apm(&mut apm, &silent, x).0 }) };
+    let rnn_p: Proc = Box::new(|x: &[f32]| { let mut st = nnnoiseless::DenoiseState::new(); let sc: Vec<f32> = x.iter().map(|v| v * 32768.0).collect(); let mut y = vec![0.0f32; x.len()];
+        for c in 0..x.len() / FRAME { st.process_frame(&mut y[c * FRAME..(c + 1) * FRAME], &sc[c * FRAME..(c + 1) * FRAME]); } y.iter_mut().for_each(|v| *v /= 32768.0); y });
+    let procs: Vec<(&str, Proc)> = vec![("no processing", Box::new(|x: &[f32]| x.to_vec())), ("sonora Low", sonora_p(L::Low)), ("sonora Moderate", sonora_p(L::Moderate)), ("sonora High", sonora_p(L::High)), ("sonora VeryHigh", sonora_p(L::VeryHigh)), ("nnnoiseless", rnn_p)];
+
+    // sanity: DNSMOS must rank clean > noisy
+    let clean0 = level(to48(utts[0].1.clone()));
+    let s_clean = dnsmos(&model, &resample_mono(&clean0, 48_000, 16_000));
+    let wn: Vec<f32> = (0..16_000 * 10).map(|_| 0.1 * rng.noise()).collect();
+    println!("\n=== Speech-quality evaluation: real clean speech + realistic noise, scored by DNSMOS (raw P.835 scale) and SI-SDR ===");
+    println!("  sanity: DNSMOS clean speech SIG/BAK/OVRL = {:.2}/{:.2}/{:.2}   pure white noise = {:?}", s_clean[0], s_clean[1], s_clean[2], dnsmos(&model, &wn).map(|v| (v * 100.0).round() / 100.0));
+
+    // results[noise][snr][proc] = list over utterances of (sig,bak,ovrl,sisdr)
+    let noises = ["steady pink", "babble (other talkers)", "transients (keys/dishes)"];
+    let snrs = [5.0f64, 10.0, 15.0];
+    let mut all: Vec<(usize, usize, usize, [f64; 4])> = Vec::new(); // (noise, snr, proc, metrics)
+    let mut ref_scores: Vec<[f32; 3]> = Vec::new();
+    for (ui, (_, target16, other16)) in utts.iter().enumerate() {
+        let clean = { let mut c = level(to48(target16.clone())); c.resize(n_target, 0.0); c };
+        let clean16 = resample_mono(&clean, 48_000, 16_000);
+        ref_scores.push(dnsmos(&model, &clean16));
+        for (ni, _) in noises.iter().enumerate() {
+            let raw = match ni { 0 => pink(n_target, &mut rng), 1 => babble(other16, n_target), _ => clicks(n_target, &mut rng) };
+            for (si, snr) in snrs.iter().enumerate() {
+                let k = (active_power(&clean) / 10f64.powf(snr / 10.0) / power(&raw).max(1e-12)).sqrt() as f32;
+                let noisy: Vec<f32> = clean.iter().zip(&raw).map(|(c, w)| (c + k * w).clamp(-1.0, 1.0)).collect();
+                for (pi, (_, f)) in procs.iter().enumerate() {
+                    let y = f(&noisy);
+                    let y16 = resample_mono(&y, 48_000, 16_000);
+                    let m = dnsmos(&model, &y16);
+                    let sd = lsd_aligned(&clean16, &y16);
+                    all.push((ni, si, pi, [m[0] as f64, m[1] as f64, m[2] as f64, sd]));
+                }
+            }
+        }
+        eprintln!("  .. utterance {}/{} done", ui + 1, utts.len());
+    }
+    let mean_ref = ref_scores.iter().fold([0.0f32; 3], |a, r| [a[0] + r[0], a[1] + r[1], a[2] + r[2]]).map(|v| v / ref_scores.len() as f32);
+    println!("  clean reference (no noise): SIG {:.2} BAK {:.2} OVRL {:.2}", mean_ref[0], mean_ref[1], mean_ref[2]);
+    let avg = |sel: &dyn Fn(&(usize, usize, usize, [f64; 4])) -> bool, pi: usize| -> [f64; 4] {
+        let v: Vec<&[f64; 4]> = all.iter().filter(|r| r.2 == pi && sel(r)).map(|r| &r.3).collect();
+        let n = v.len() as f64; let mut a = [0.0; 4]; for m in &v { for k in 0..4 { a[k] += m[k] / n; } } a
+    };
+    println!("\n  Higher is better for SIG/BAK/OVRL; LOWER is better for LSD (log-spectral distance to the clean signal).   (avg over 3 utterances x 3 SNRs = 9 conditions per cell)");
+    for (ni, name) in noises.iter().enumerate() {
+        println!("\n  noise: {name}");
+        println!("    {:16} {:>6} {:>6} {:>6} {:>10}", "processor", "SIG", "BAK", "OVRL", "LSD dB");
+        for (pi, (pn, _)) in procs.iter().enumerate() { let a = avg(&|r| r.0 == ni, pi); println!("    {pn:16} {:6.2} {:6.2} {:6.2} {:10.1}", a[0], a[1], a[2], a[3]); }
+    }
+    println!("\n  by input SNR (all noise types):  OVRL / LSD");
+    for (si, snr) in snrs.iter().enumerate() {
+        let row: Vec<String> = procs.iter().enumerate().map(|(pi, (pn, _))| { let a = avg(&|r| r.1 == si, pi); format!("{}={:.2}/{:.1}", pn.replace("sonora ", "s.").replace("no processing", "none").replace("nnnoiseless", "RNN"), a[2], a[3]) }).collect();
+        println!("    {snr:>4} dB: {}", row.join("  "));
+    }
+    // paired OVRL comparison RNNoise vs sonora Moderate over every condition (utterance x noise x snr)
+    let ovrl = |ni: usize, si: usize, pi: usize| -> Vec<f64> { all.iter().filter(|r| r.0 == ni && r.1 == si && r.2 == pi).map(|r| r.3[2]).collect() };
+    for (label, a, b) in [("nnnoiseless vs sonora Moderate", 5usize, 2usize), ("nnnoiseless vs sonora High", 5, 3), ("sonora High vs no processing", 3, 0), ("nnnoiseless vs no processing", 5, 0)] {
+        let mut d = Vec::new();
+        for ni in 0..3 { for si in 0..3 { let (x, y) = (ovrl(ni, si, a), ovrl(ni, si, b)); for k in 0..x.len() { d.push(x[k] - y[k]); } } }
+        let n = d.len() as f64; let m = d.iter().sum::<f64>() / n; let sd = (d.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+        let wins = d.iter().filter(|v| **v > 0.0).count();
+        println!("  paired OVRL difference, {label:32}: mean {m:+.3} +/- {:.3} (95% CI), better in {wins}/{} conditions", 1.96 * sd / n.sqrt(), d.len());
+    }
+}
+
+
+fn qdebug() {
+    let dir = "/home/claude/speech";
+    let jfk = read_wav16(&format!("{dir}/jfk.wav"));
+    let x48 = resample_mono(&jfk[..152_000], 16_000, 48_000);
+    let g = (10f64.powf(-2.6) / active_power(&x48)).sqrt() as f32;
+    let clean: Vec<f32> = x48.iter().map(|v| v * g).collect();
+    let silent = vec![0.0f32; clean.len()];
+    println!("\nSI-SDR of processed CLEAN speech against itself (should be high if the processor is transparent on clean speech)");
+    for (name, lvl) in [("sonora Low", sonora::config::NoiseSuppressionLevel::Low), ("sonora VeryHigh", sonora::config::NoiseSuppressionLevel::VeryHigh)] {
+        let mut apm = sonora_apm(false, Some(lvl), false);
+        let (y, _) = run_apm(&mut apm, &silent, &clean);
+        // sweep lag at 48k resolution, report best lag and SI-SDR for first and second half separately
+        for (label, lo, hi) in [("first half", 24_000usize, clean.len() / 2), ("second half", clean.len() / 2, clean.len() - 24_000)] {
+            let mut best = (f64::MIN, 0isize);
+            for lag in -1500isize..=1500 { let mut c = 0.0f64; for i in (lo..hi).step_by(3) { let j = (i as isize + lag) as usize; c += clean[i] as f64 * y[j] as f64; } if c > best.0 { best = (c, lag); } }
+            let l = best.1; let (mut ce, mut cc) = (0.0f64, 0.0f64);
+            for i in lo..hi { let j = (i as isize + l) as usize; ce += clean[i] as f64 * y[j] as f64; cc += (clean[i] as f64).powi(2); }
+            let a = ce / cc; let (mut st, mut en) = (0.0f64, 0.0f64);
+            for i in lo..hi { let j = (i as isize + l) as usize; let t = a * clean[i] as f64; st += t * t; en += (y[j] as f64 - t).powi(2); }
+            println!("  {name:16} {label:12} best lag {l:5} samples @48k  gain {a:.3}  SI-SDR {:6.1} dB", db(st / en));
+        }
+        println!("  {name:16} (via 16 kHz path used in the evaluation)  SI-SDR {:6.1} dB", si_sdr_aligned(&resample_mono(&clean, 48_000, 16_000), &resample_mono(&y, 48_000, 16_000)));
+    }
+    let mut st = nnnoiseless::DenoiseState::new();
+    let sc: Vec<f32> = clean.iter().map(|v| v * 32768.0).collect(); let mut y = vec![0.0f32; clean.len()];
+    for c in 0..clean.len() / FRAME { st.process_frame(&mut y[c * FRAME..(c + 1) * FRAME], &sc[c * FRAME..(c + 1) * FRAME]); } y.iter_mut().for_each(|v| *v /= 32768.0);
+    println!("  nnnoiseless (via 16 kHz path)  SI-SDR {:6.1} dB", si_sdr_aligned(&resample_mono(&clean, 48_000, 16_000), &resample_mono(&y, 48_000, 16_000)));
+}
+
+
+fn rir(rt60: f32, delay: usize, len: usize, seed: u64) -> Vec<f32> {
+    let mut rng = Rng(seed | 1);
+    let mut h = vec![0.0f32; len];
+    h[delay] = 0.6; // direct path
+    for k in delay + 1..len { h[k] = 0.12 * rng.noise() * (-6.9 * (k - delay) as f32 / (rt60 * FS as f32)).exp(); }
+    h
+}
+
+fn convolve(x: &[f32], h: &[f32]) -> Vec<f32> {
+    let first = h.iter().position(|v| *v != 0.0).unwrap_or(0);
+    let mut y = vec![0.0f32; x.len()];
+    for (k, hk) in h.iter().enumerate().skip(first) { if *hk == 0.0 { continue; } for i in k..x.len() { y[i] += hk * x[i - k]; } }
+    y
+}
+
+fn aec_stress() {
+    println!("\n=== AEC stress: realistic reverberant paths, loudspeaker saturation, path change, clock drift ===");
+    println!("    (still synthetic rooms, but with decaying reverberant tails, clipping and changes: far harsher than the simple test)");
+    let n = 10 * FS;
+    let far = real_speech(1.0, 10);
+    let noise_floor = |rng: &mut Rng| -> Vec<f32> { (0..n).map(|_| 0.001 * rng.noise()).collect() }; // about -60 dBFS
+    let mut rng = Rng(7);
+    let mic_noise = noise_floor(&mut rng);
+    let erle = |echo: &[f32], y: &[f32], a: f32, b: f32| db(power(&echo[(a * FS as f32) as usize..(b * FS as f32) as usize]) / power(&y[(a * FS as f32) as usize..(b * FS as f32) as usize]));
+    let recover = |echo: &[f32], y: &[f32], from_s: f32| -> String {
+        // first 0.5 s window after `from_s` whose ERLE exceeds 15 dB
+        let w = FS / 2; let mut t = (from_s * FS as f32) as usize;
+        while t + w < echo.len() { if db(power(&echo[t..t + w]) / power(&y[t..t + w])) > 15.0 { return format!("{:.1} s", (t - (from_s * FS as f32) as usize) as f32 / FS as f32); } t += FS / 10; }
+        "never".into()
+    };
+    type Run = Box<dyn Fn(&[f32], &[f32]) -> Vec<f32>>;
+    let sonora_run: Run = Box::new(|far: &[f32], mic: &[f32]| { let mut apm = sonora_apm(true, None, false); run_apm(&mut apm, far, mic).0 });
+    let aec3_run: Run = Box::new(|far: &[f32], mic: &[f32]| {
+        use aec3::nodes::audio::AudioFormat; use aec3::pipelines::linear;
+        let fmt = AudioFormat::ten_ms(48_000, 1);
+        let mut p = linear::builder(fmt, fmt).enable_noise_suppression(false).enable_gain_controller2(false).build().unwrap();
+        let mut y = vec![0.0f32; mic.len()];
+        for c in 0..mic.len() / FRAME { let r = c * FRAME..(c + 1) * FRAME; p.handle_render_frame(&far[r.clone()]).unwrap(); let mut o = vec![0.0f32; FRAME]; if p.process_capture_frame(&mic[r.clone()], &mut o).unwrap() { y[r].copy_from_slice(&o); } }
+        y
+    });
+    let engines: Vec<(&str, Run)> = vec![("sonora", sonora_run), ("aec3 crate", aec3_run)];
+
+    struct Sc { name: &'static str, echo: Vec<f32>, change_at: Option<f32> }
+    let clip = |x: Vec<f32>, lim: f32| -> Vec<f32> { x.into_iter().map(|v| v.clamp(-lim, lim)).collect() };
+    let mut scenarios: Vec<Sc> = Vec::new();
+    // S1 office: RT60 0.3 s, 20 ms bulk delay, mild saturation
+    let h1 = rir(0.3, 960, 14_400, 11);
+    scenarios.push(Sc { name: "S1 office RT60 0.3 s, mild saturation", echo: clip(convolve(&far, &h1).iter().map(|v| 1.5 * v).collect(), 0.5), change_at: None });
+    // S2 reverberant + hard-clipped loudspeaker
+    let h2 = rir(0.6, 1440, 24_000, 12);
+    scenarios.push(Sc { name: "S2 RT60 0.6 s, hard-clipped speaker", echo: clip(convolve(&far, &h2).iter().map(|v| 3.0 * v).collect(), 0.25), change_at: None });
+    // S3 the path changes at 6 s (new room response, 20 -> 45 ms), level halves at 8 s
+    let h3b = rir(0.35, 2160, 16_800, 13);
+    let (e_a, e_b) = (convolve(&far, &h1), convolve(&far, &h3b));
+    let echo3: Vec<f32> = (0..n).map(|i| { let v = if i < 6 * FS { e_a[i] } else { e_b[i] }; let g = if i >= 8 * FS { 0.5 } else { 1.0 }; 1.5 * g * v }).collect();
+    scenarios.push(Sc { name: "S3 path change at 6 s (+25 ms, new room), level -6 dB at 8 s", echo: clip(echo3, 0.5), change_at: Some(6.0) });
+    // S4 500 ppm clock drift between render and capture clocks
+    let e4 = clip(convolve(&far, &h1).iter().map(|v| 1.5 * v).collect(), 0.5);
+    let drifted = resample_mono(&e4, 48_000, 48_024);
+    let mut e4d = drifted; e4d.resize(n, 0.0);
+    scenarios.push(Sc { name: "S4 500 ppm clock drift (capture vs render)", echo: e4d, change_at: None });
+
+    for sc in &scenarios {
+        let mic: Vec<f32> = sc.echo.iter().zip(&mic_noise).map(|(e, w)| e + w).collect();
+        println!("  {}  (echo level {:.1} dBFS)", sc.name, db(power(&sc.echo[3 * FS..])));
+        for (name, f) in &engines {
+            let t0 = Instant::now(); let y = f(&far, &mic); let secs = t0.elapsed().as_secs_f64();
+            match sc.change_at {
+                None => println!("     {name:11} ERLE 1-3 s {:5.1} dB | 3-6 s {:5.1} dB | 6-10 s {:5.1} dB   RTF {:.3}", erle(&sc.echo, &y, 1.0, 3.0), erle(&sc.echo, &y, 3.0, 6.0), erle(&sc.echo, &y, 6.0, 10.0), secs / 10.0),
+                Some(c) => println!("     {name:11} ERLE 3-6 s (before) {:5.1} dB | first 1 s after change {:5.1} dB | 7-8 s {:5.1} dB | 8.5-10 s (after level drop) {:5.1} dB | back above 15 dB after {}", erle(&sc.echo, &y, 3.0, 6.0), erle(&sc.echo, &y, c, c + 1.0), erle(&sc.echo, &y, 7.0, 8.0), erle(&sc.echo, &y, 8.5, 10.0), recover(&sc.echo, &y, c)),
+            }
+        }
+    }
+}
+
+
+fn drift_comp_test() {
+    println!("\n=== Clock drift: does correcting it (set_device_drift_ppm) recover echo cancellation? ===");
+    let n = 10 * FS;
+    let far = real_speech(1.0, 10);
+    let h1 = rir(0.3, 960, 14_400, 11);
+    let echo: Vec<f32> = convolve(&far, &h1).iter().map(|v| (1.5 * v).clamp(-0.5, 0.5)).collect();
+    let mut rng = Rng(7);
+    let noise: Vec<f32> = (0..n).map(|_| 0.001 * rng.noise()).collect();
+    let erle = |e: &[f32], y: &[f32]| db(power(&e[3 * FS..8 * FS]) / power(&y[3 * FS..8 * FS]));
+    for (label, to) in [("no drift", 48_000usize), ("+250 ppm", 48_012), ("+500 ppm", 48_024), ("+1000 ppm", 48_048)] {
+        let mut e = resample_mono(&echo, 48_000, to); e.resize(n, 0.0);
+        let mic: Vec<f32> = e.iter().zip(&noise).map(|(a, b)| a + b).collect();
+        let mut apm = sonora_apm(true, None, false);
+        let (y, _) = run_apm(&mut apm, &far, &mic);
+        // perfect correction: resample the capture stream back to nominal before the canceller
+        let mut corrected = resample_mono(&mic, to, 48_000); corrected.resize(n, 0.0);
+        let mut e_c = resample_mono(&e, to, 48_000); e_c.resize(n, 0.0);
+        let mut apm2 = sonora_apm(true, None, false);
+        let (y2, _) = run_apm(&mut apm2, &far, &corrected);
+        println!("  {label:10} uncorrected ERLE {:5.1} dB   after correction {:5.1} dB", erle(&e, &y), erle(&e_c, &y2));
+    }
+}
+
 fn main() {
     let which = std::env::args().nth(1).unwrap_or_else(|| "all".into());
     if which == "debug" { debug_ns(); }
@@ -563,6 +925,10 @@ fn main() {
     if which == "all" || which == "ns" { ns_test(); }
     if which == "all" || which == "resample" { resample_test(); }
     if which == "all" || which == "opus" { opus_test(); }
+    if which == "qdebug" { qdebug(); }
+    if which == "aecstress" { aec_stress(); }
+    if which == "drift" { drift_comp_test(); }
+    if which == "quality" { quality_eval(); }
     if which == "all" || which == "aec3" { aec3_crate_test(); }
     if which == "all" || which == "opusfuzz" { opus_fuzz(); }
     if which == "all" || which == "opusx" { opus_conformance(); }

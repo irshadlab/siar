@@ -81,7 +81,7 @@ Notice and dependency analysis built to determine the optimal sequence for remai
 | 04 Offline Event Log | 14 | ✅ Substantial | 28 Security/E2EE | 4 | 🟡 Substantial |
 | 05 File/Blob Subsystem | 14 | 🟡 Substantial (27 rounds) | 29 Realtime Calls | 2 | ⚪ |
 | 07 Capability Negotiation | 14 | 🟡 ~113/164 | 25 Android HW Media | 1 | ⚪ |
-| 17 Emergency Priority | 13 | 🟡 Partial crates | 26 Audio DSP | 1 | 🟡 DSP front-end built (`siar-media-audio::dsp`: sonora AEC/NS/AGC, optional RNNoise, rubato); not yet wired into `siar-calls`' live pipeline, mobile CPU unmeasured |
+| 17 Emergency Priority | 13 | 🟡 Partial crates | 26 Audio DSP | 1 | 🟡 DSP front-end built and tested (`siar-media-audio::dsp`: sonora AEC/AGC, RNNoise default NS (provisional, DNSMOS evidence only), rubato, drift estimator, platform policy); NOT yet wired into `siar-calls`, Android AAudio/JNI glue not written, no listening test, mobile CPU unmeasured |
 | 18 Network Diagnostics | 13 | ⚪ Diagnostics in runtime | 27 Android Build Automation | 1 | ⚪ |
 | 12 Multipath Networking | 11 | ⚪ | 31 Notifications | 1 | 🟡 Desktop sink |
 | 23 External Interop | 11 | ⚪ | 32 Search/Indexing | 1 | ⚪ |

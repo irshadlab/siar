@@ -14,8 +14,16 @@ use crate::directory::DeviceEndpoint;
 /// authorize anything, which is the actual content of "is not
 /// identity," not a comment appended to a type that could otherwise
 /// be used that way.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// cryptaudit:allow(CA013) equality only deduplicates registry entries; a push token never authenticates anything (§178)
+#[derive(Clone, PartialEq, Eq, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct PushToken(pub Vec<u8>);
+
+/// A push token lets whoever holds it send notifications to the device: keep it out of logs.
+impl std::fmt::Debug for PushToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PushToken(<{} bytes redacted>)", self.0.len())
+    }
+}
 
 /// §178's own mapping, `DeviceId → push endpoint`, "as
 /// application/platform metadata" — deliberately not stored anywhere

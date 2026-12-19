@@ -64,6 +64,12 @@ use crate::frame::{DecodedVideoFrame, EncodedVideoFrame, RawVideoFrame};
 pub trait VideoEncoder: Send {
     fn codec(&self) -> VideoCodec;
     fn encode(&mut self, frame: &RawVideoFrame) -> Result<EncodedVideoFrame, EncodeError>;
+
+    /// The next frame produced must be a keyframe (Part 29 §170, §207: the peer joined, resumed
+    /// after a reconnect or lost sync). Without this a receiver that lost a frame waits for the
+    /// next *scheduled* keyframe, seconds of frozen or corrupt picture. Default: no-op, for
+    /// encoders that cannot force one (they still emit periodic keyframes).
+    fn request_keyframe(&mut self) {}
 }
 
 pub trait VideoDecoder: Send {

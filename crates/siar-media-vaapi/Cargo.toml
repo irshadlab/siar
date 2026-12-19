@@ -1,0 +1,19 @@
+[package]
+name = "siar-media-vaapi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Linux hardware video codecs (VA-API). Thin backend behind siar-media-hw::CodecBackend."
+
+[dependencies]
+siar-media-core.workspace = true
+siar-media-hw.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+# Linux only; empty crate elsewhere so the workspace still builds on every OS.
+# `cros-libva` is the VA-API binding the ChromiumOS `cros-codecs` crate is built on, so the
+# session layer (when it lands) shares one binding instead of two.
+[target.'cfg(target_os = "linux")'.dependencies]
+libva = { package = "cros-libva", version = "0.0.12" }

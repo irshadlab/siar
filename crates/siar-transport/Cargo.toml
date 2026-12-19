@@ -6,6 +6,7 @@ license.workspace = true
 rust-version = "1.91"   # iroh 0.95.1's real floor, transitively (hickory/time/netwatch)
 
 [dependencies]
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 siar-domain.workspace = true
 siar-protocol.workspace = true
 tokio.workspace = true
@@ -13,6 +14,7 @@ thiserror.workspace = true
 tracing.workspace = true
 async-trait.workspace = true
 iroh.workspace = true
+bytes.workspace = true
 # next.md §12: local-network discovery. In iroh 1.x this is a separate
 # crate, not a `discovery-local-network` feature flag on `iroh` itself
 # (that's iroh 0.x's shape — the widely-mirrored docs for it don't
@@ -24,7 +26,6 @@ iroh-mdns-address-lookup = "0.4"
 # than assuming `futures_util`'s equivalent (also in the dependency
 # tree transitively) behaves identically here.
 n0-future = "0.3"
-workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

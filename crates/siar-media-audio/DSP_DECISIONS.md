@@ -210,3 +210,31 @@ cargo test -p siar-media-audio                       # unit tests + Opus conform
 * **Mobile CPU, battery, latency** of RNNoise + AEC + AGC on a mid-range Android phone.
 * **The Android glue and the trusted-device list** (checklist above).
 * **`opus-rs` memory safety** under a sanitizer/Miri, and ARM speed.
+
+## Wiring status (update)
+
+Done in `siar-media-audio` (all tested, clippy clean):
+
+* `call_audio::{CallAudioCapture, CallAudioRender}`: the two thread halves between the device
+  buffers and `siar-calls`' encode/decode pipelines (20 ms mono 48 kHz chunks out, decoded PCM in).
+* `drift`: device odometers (`SharedPcmBuffer::samples_delivered`, `PlaybackQueue::samples_requested`)
+  → `ClockDriftEstimator` → lock-free hand-off → capture resampler, with 15 ppm hysteresis.
+  Checklist item 6 above is now implemented; verified against synthetic +400 ppm drift only.
+* `dsp::OutputLimiter` on the render path *before* the reference tap (checklist item 7). It stops
+  digital clipping; it cannot stop an analogue amplifier clipping at high volume.
+* `OpusEncoder::tune_for_call` (in-band FEC + DTX sized to observed loss) and
+  `tune_for_voice_message` (complexity 10, true VBR).
+* `voice_message`: record → DSP (no AEC) → Opus → `SVM1` container → decode, with waveform.
+  Untrusted-input parser: every length bounded, no panics on truncation/random bytes (tested).
+  **Not encrypted here**: the blob/attachment layer must wrap it.
+
+* `call_threads`: capture and render threads (`run_call_audio`, `start_default_devices`) with clean
+  join-on-drop and live playout-delay updates to the echo canceller. Tested with fake devices;
+  `start_default_devices` itself has never opened a real device.
+
+* `call_loopback_tests`: fake mic → capture thread → real `siar-calls` Opus encode pipeline → network (optionally dropping every 10th packet, recovered via in-band FEC) → decode pipeline → render thread → speaker queue. Passes lossless and at 10% loss; 1 s synthetic tone, so it proves plumbing and non-silence, not speech quality.
+
+* `voice_session`: `VoiceRecording` (press-to-record, timer, 10-minute cap, cancel) and `VoicePlayback` (position/duration for a scrubber, stop), plus `save_voice_file` (atomic write for `SendAttachment`). Tested headless with fake buffers/queues; `start()` on real devices has not been run.
+
+Still open: Android AAudio/JNI glue, a listening test, and
+mobile CPU/latency measurement. Nothing in this list has run on a real device.

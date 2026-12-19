@@ -1,0 +1,21 @@
+[package]
+name = "siar-media-videotoolbox"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "macOS hardware video codecs (VideoToolbox). Thin backend behind siar-media-hw::CodecBackend."
+
+[dependencies]
+siar-media-core.workspace = true
+siar-media-hw.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+# macOS only. The objc2 family (typed, generated bindings, same maintainer as the Core* crates)
+# was chosen over `video-toolbox-sys` (4k downloads) and `apple-sys`: one binding style for
+# VideoToolbox, CoreMedia and CoreVideo. VideoToolbox ships with the OS: no library to bundle.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-video-toolbox = { version = "0.3", features = ["VTCompressionSession", "VTDecompressionSession", "VTVideoEncoderList", "VTUtilities", "VTErrors", "objc2-core-media", "objc2-core-video"] }
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"

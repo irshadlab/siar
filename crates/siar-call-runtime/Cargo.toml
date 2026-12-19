@@ -1,0 +1,35 @@
+[package]
+name = "siar-call-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Desktop call runtime (Part 29): drives the sans-I/O coordinator from the network link, audio/video devices and real codecs."
+
+[dependencies]
+siar-call-coordinator.workspace = true
+siar-call-core.workspace = true
+siar-call-protocol.workspace = true
+siar-call-io.workspace = true
+siar-calls = { path = "../siar-calls" }
+siar-domain.workspace = true
+siar-media-core.workspace = true
+siar-media-audio = { path = "../siar-media-audio" }
+siar-media-av1 = { path = "../siar-media-av1" }  # desktop-only software AV1
+siar-media-hw.workspace = true
+siar-media-platform.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+siar-call-adapters.workspace = true
+siar-call-security.workspace = true
+siar-call-core = { workspace = true, features = ["testkit"] }
+siar-call-io.workspace = true
+siar-storage.workspace = true
+siar-crypto.workspace = true
+siar-identity-multidevice.workspace = true
+siar-transport.workspace = true
+iroh.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

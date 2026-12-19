@@ -13,10 +13,17 @@
 //! device rate. Choices and measurements: `DSP_DECISIONS.md`. Jitter-buffer logic tying
 //! capture → encode → network → decode → playback into one pipeline is still a
 //! `calls`-crate concern.
+pub mod call_audio;
+pub mod call_threads;
+#[cfg(test)]
+mod call_loopback_tests;
 pub mod capture;
+pub mod drift;
 pub mod dsp;
 pub mod opus_codec;
 pub mod playback;
+pub mod voice_message;
+pub mod voice_session;
 
 pub use capture::{AudioCapture, CaptureError, SharedPcmBuffer};
 pub use opus_codec::{AudioChannels, OpusDecoder, OpusEncoder};

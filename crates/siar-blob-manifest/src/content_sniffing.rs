@@ -29,7 +29,9 @@ pub fn sniff_media_type(bytes: &[u8]) -> Option<MediaType> {
     if bytes.len() >= 8 && &bytes[4..8] == b"ftyp" {
         return Some(MediaType::VideoMp4);
     }
-    if bytes.starts_with(b"OggS") {
+    // `OggS`: a standard Ogg Opus file. `SVM1`: this app's voice-message container (Opus
+    // packets + waveform, see `siar-voice-message`), which travels as `AudioOpus` too.
+    if bytes.starts_with(b"OggS") || bytes.starts_with(b"SVM1") {
         return Some(MediaType::AudioOpus);
     }
     None
@@ -110,6 +112,10 @@ mod tests {
         assert_eq!(sniff_media_type(&mp4), Some(MediaType::VideoMp4));
         assert_eq!(
             sniff_media_type(b"OggS\0\0\0\0"),
+            Some(MediaType::AudioOpus)
+        );
+        assert_eq!(
+            sniff_media_type(b"SVM1\x01\x01"),
             Some(MediaType::AudioOpus)
         );
     }

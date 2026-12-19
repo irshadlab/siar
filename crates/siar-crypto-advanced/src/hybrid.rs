@@ -77,14 +77,13 @@ pub struct HybridSecretKey {
 
 impl HybridSecretKey {
     pub fn generate() -> Result<Self, Error> {
-        let mut pq_seed = [0u8; 32];
-        let mut ed_seed = [0u8; 32];
-        fill_random(&mut pq_seed)?;
-        fill_random(&mut ed_seed)?;
-        let k = Self::from_seeds(&pq_seed, &ed_seed);
-        zeroize::Zeroize::zeroize(&mut pq_seed);
-        zeroize::Zeroize::zeroize(&mut ed_seed);
-        Ok(k)
+        // `Zeroizing` wipes on every exit path, including the early `?` return when the RNG fails
+        // (the previous manual `.zeroize()` calls were skipped on that path).
+        let mut pq_seed = zeroize::Zeroizing::new([0u8; 32]);
+        let mut ed_seed = zeroize::Zeroizing::new([0u8; 32]);
+        fill_random(&mut *pq_seed)?;
+        fill_random(&mut *ed_seed)?;
+        Ok(Self::from_seeds(&pq_seed, &ed_seed))
     }
 
     /// The composite private key is exactly these two 32-byte seeds.

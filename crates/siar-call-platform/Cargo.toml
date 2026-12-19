@@ -1,0 +1,22 @@
+[package]
+name = "siar-call-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Bridge between OS call UIs (iOS CallKit/PushKit, Android Telecom) and the call runtime (Part 29). Pure state machine: no OS calls."
+
+[lib]
+# staticlib for iOS, cdylib for Android (loaded through the JNI wrapper)
+crate-type = ["rlib", "staticlib", "cdylib"]
+
+[dependencies]
+siar-call-core.workspace = true
+siar-call-protocol.workspace = true
+siar-call-coordinator.workspace = true
+siar-domain.workspace = true
+uuid.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+proptest.workspace = true

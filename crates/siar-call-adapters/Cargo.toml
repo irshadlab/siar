@@ -1,0 +1,23 @@
+[package]
+name = "siar-call-adapters"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Adapters between the call controller and the rest of the workspace: the root-signed device directory (Part 28) and the encrypted call-history store (Part 29 §92-98)."
+
+[dependencies]
+siar-call-core.workspace = true
+siar-call-security.workspace = true
+siar-call-protocol.workspace = true
+siar-identity-multidevice.workspace = true
+siar-crypto.workspace = true
+siar-storage.workspace = true
+siar-domain.workspace = true
+ed25519-dalek.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+siar-call-core = { workspace = true, features = ["testkit"] }

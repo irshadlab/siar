@@ -52,7 +52,8 @@ impl BlobSize {
 /// What actually rides inside a message envelope for an attachment —
 /// not the blob itself (plan.md §22's diagram: message carries a
 /// reference, the blob travels separately over its own protocol).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// cryptaudit:allow(CA012) by design: the key rides only inside an already-encrypted envelope
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AttachmentReference {
     /// BLAKE3 hash of the *encrypted* blob (siar-crypto's `BlobHash`,
     /// represented here as raw bytes to keep this crate crypto-free).
@@ -67,9 +68,43 @@ pub struct AttachmentReference {
     pub thumbnail: Option<Box<AttachmentReference>>,
 }
 
+/// Never prints the attachment key: a `{:?}` of a message (log line, panic message, test
+/// failure) must not be able to leak what decrypts the blob.
+impl std::fmt::Debug for AttachmentReference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AttachmentReference")
+            .field("blob_hash", &self.blob_hash)
+            .field("encrypted_size", &self.encrypted_size)
+            .field("media_type", &self.media_type)
+            .field("attachment_key", &"<redacted>")
+            .field("thumbnail", &self.thumbnail)
+            .finish()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_never_contains_the_key() {
+        let r = AttachmentReference {
+            blob_hash: [1; 32],
+            encrypted_size: BlobSize::parse(10).unwrap(),
+            media_type: MediaType::AudioOpus,
+            attachment_key: [0xAB; 32],
+            thumbnail: Some(Box::new(AttachmentReference {
+                blob_hash: [2; 32],
+                encrypted_size: BlobSize::parse(5).unwrap(),
+                media_type: MediaType::ImageJpeg,
+                attachment_key: [0xCD; 32],
+                thumbnail: None,
+            })),
+        };
+        let s = format!("{r:?} {r:#?}");
+        assert!(s.contains("<redacted>"));
+        assert!(!s.contains("171") && !s.contains("205"), "0xAB/0xCD key bytes printed: {s}");
+    }
 
     #[test]
     fn accepts_reasonable_sizes() {

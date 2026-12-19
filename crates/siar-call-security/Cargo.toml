@@ -1,0 +1,33 @@
+[package]
+name = "siar-call-security"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Call security (Part 29 §13, §27–30, §101–103, §217–218): handshake transcript binding, per-stream keys, authenticated media frames, rekey, local history encryption."
+
+[dependencies]
+siar-call-protocol.workspace = true
+siar-call-core.workspace = true
+siar-crypto.workspace = true
+siar-domain.workspace = true
+ed25519-dalek.workspace = true
+x25519-dalek.workspace = true
+chacha20poly1305.workspace = true
+rand_core.workspace = true
+blake3.workspace = true
+zeroize.workspace = true
+postcard.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+siar-media-av1 = { path = "../siar-media-av1" }  # desktop-only (rav1e/dav1d): used by the video-call tests only
+siar-media-core = { path = "../siar-media-core" }
+siar-calls = { path = "../siar-calls" }
+siar-call-core = { workspace = true, features = ["testkit"] }
+proptest.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

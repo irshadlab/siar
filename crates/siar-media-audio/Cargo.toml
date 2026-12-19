@@ -7,6 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 siar-media-core.workspace = true
+siar-voice-message.workspace = true
 # There is no mature pure-Rust Opus codec — every option in the
 # ecosystem wraps `libopus` via `unsafe extern "C"` FFI. Per explicit
 # instruction: unsafe Rust calling into a compiled library is
@@ -38,3 +39,8 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 # Reference-conformance tests only: a pure-Rust Opus we do *not* ship, kept as a regression
 # check so the "libopus stays the default" decision can be re-made when this crate matures.
 opus-rs = "0.1"
+# Call-loopback test only: wires the real siar-calls encode/decode pipelines to the real audio
+# threads. Not a runtime dependency (siar-calls stays codec- and device-agnostic).
+siar-calls = { path = "../siar-calls" }
+tokio.workspace = true
+tokio-util = { version = "0.7", default-features = false }

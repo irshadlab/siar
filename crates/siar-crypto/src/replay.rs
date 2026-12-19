@@ -27,7 +27,42 @@ pub enum ReplayError {
     Duplicate,
     #[error("counter is older than this guard's replay window and can no longer be verified")]
     TooOld,
+    #[error("too many distinct (conversation, sender, epoch) streams tracked; refusing a new one")]
+    StreamLimit,
 }
+
+/// Outcome of comparing a counter with the window, as a pure function of three integers.
+/// Separate from the `HashMap` bookkeeping so the arithmetic can be model-checked (Kani) over
+/// *all* `u64` inputs: the original `counter + window < highest` overflowed for attacker-chosen
+/// counters (panic in debug, wrong answer in release).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowVerdict {
+    /// Counter is ahead of everything seen: advances the window.
+    Ahead,
+    /// Counter is behind the newest but still inside the window: accept once.
+    InWindow,
+    /// Counter is so far behind that it can no longer be verified either way.
+    TooOld,
+}
+
+pub const fn window_verdict(counter: u64, highest_seen: u64, window: u64) -> WindowVerdict {
+    if counter > highest_seen {
+        WindowVerdict::Ahead
+    } else if highest_seen - counter > window {
+        WindowVerdict::TooOld
+    } else {
+        WindowVerdict::InWindow
+    }
+}
+
+/// Whether an already-seen counter stays in the dedup set once `highest_seen` has moved.
+pub const fn retained(counter: u64, highest_seen: u64, window: u64) -> bool {
+    highest_seen.saturating_sub(counter) <= window
+}
+
+/// Default cap on distinct streams. A stream key is built from envelope fields, which an
+/// attacker controls until authentication succeeds, so the map must not grow without bound.
+pub const DEFAULT_MAX_STREAMS: usize = 4_096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct StreamKey {
@@ -54,6 +89,7 @@ struct StreamState {
 /// `StreamKey` has never been seen before.
 pub struct ReplayGuard {
     window_size: u64,
+    max_streams: usize,
     streams: HashMap<StreamKey, StreamState>,
 }
 
@@ -66,10 +102,48 @@ impl ReplayGuard {
     /// concrete number — this is a caller-tunable policy, not a fixed
     /// constant this crate bakes in.
     pub fn new(window_size: u64) -> Self {
+        Self::with_limits(window_size, DEFAULT_MAX_STREAMS)
+    }
+
+    pub fn with_limits(window_size: u64, max_streams: usize) -> Self {
         Self {
             window_size,
+            max_streams,
             streams: HashMap::new(),
         }
+    }
+
+    fn key(envelope: &SecureMessageEnvelope) -> StreamKey {
+        StreamKey {
+            conversation: envelope.conversation,
+            sender_device: envelope.sender_device,
+            epoch: envelope.epoch,
+        }
+    }
+
+    /// Read-only check: would this envelope be accepted right now? Changes **no state**, so an
+    /// unauthenticated sender cannot influence the guard with it. Pair with [`Self::commit`]
+    /// after `decrypt_envelope` has succeeded.
+    pub fn check(&self, envelope: &SecureMessageEnvelope) -> Result<(), ReplayError> {
+        match self.streams.get(&Self::key(envelope)) {
+            None if self.streams.len() >= self.max_streams => Err(ReplayError::StreamLimit),
+            None => Ok(()),
+            Some(st) => match window_verdict(envelope.counter, st.highest_seen, self.window_size) {
+                WindowVerdict::TooOld => Err(ReplayError::TooOld),
+                WindowVerdict::InWindow if st.seen_in_window.contains(&envelope.counter) => {
+                    Err(ReplayError::Duplicate)
+                }
+                _ => Ok(()),
+            },
+        }
+    }
+
+    /// Records an envelope **that has already authenticated** (AEAD tag verified). Recording
+    /// before authentication lets anyone who can send one packet with `counter = u64::MAX`
+    /// push `highest_seen` to the ceiling and make every genuine message `TooOld`.
+    pub fn commit(&mut self, envelope: &SecureMessageEnvelope) -> Result<(), ReplayError> {
+        self.check(envelope)?;
+        self.check_and_record(envelope)
     }
 
     /// Checks whether `envelope` is new (not a replay within this
@@ -86,30 +160,28 @@ impl ReplayGuard {
         &mut self,
         envelope: &SecureMessageEnvelope,
     ) -> Result<(), ReplayError> {
-        let key = StreamKey {
-            conversation: envelope.conversation,
-            sender_device: envelope.sender_device,
-            epoch: envelope.epoch,
-        };
+        let key = Self::key(envelope);
+        if !self.streams.contains_key(&key) && self.streams.len() >= self.max_streams {
+            return Err(ReplayError::StreamLimit);
+        }
+        let window_size = self.window_size;
         let state = self.streams.entry(key).or_default();
         let counter = envelope.counter;
 
-        if counter + self.window_size < state.highest_seen {
+        let verdict = window_verdict(counter, state.highest_seen, window_size);
+        if verdict == WindowVerdict::TooOld {
             return Err(ReplayError::TooOld);
         }
-
         if !state.seen_in_window.insert(counter) {
             return Err(ReplayError::Duplicate);
         }
-
-        if counter > state.highest_seen {
+        if verdict == WindowVerdict::Ahead {
             state.highest_seen = counter;
-            let window_size = self.window_size;
+            let highest = state.highest_seen;
             state
                 .seen_in_window
-                .retain(|&c| c + window_size >= state.highest_seen);
+                .retain(|&c| retained(c, highest, window_size));
         }
-
         Ok(())
     }
 }
@@ -227,5 +299,56 @@ mod tests {
         let bob = envelope_with_counter(conversation, DeviceId::new(), epoch, 0);
         assert!(guard.check_and_record(&alice).is_ok());
         assert!(guard.check_and_record(&bob).is_ok());
+    }
+
+    #[test]
+    fn extreme_counters_neither_panic_nor_wrap() {
+        let (conv, dev) = (ConversationId::new(), DeviceId::new());
+        let ev = |counter: u64, epoch: SecurityEpoch| envelope_with_counter(conv, dev, epoch, counter);
+        // `counter + window` used to overflow here.
+        let mut g = ReplayGuard::new(64);
+        assert!(g.check_and_record(&ev(u64::MAX, SecurityEpoch(0))).is_ok());
+        assert_eq!(
+            g.check_and_record(&ev(u64::MAX, SecurityEpoch(0))),
+            Err(ReplayError::Duplicate)
+        );
+        let mut huge_window = ReplayGuard::new(u64::MAX);
+        assert!(huge_window.check_and_record(&ev(u64::MAX, SecurityEpoch(0))).is_ok());
+        assert!(huge_window.check_and_record(&ev(0, SecurityEpoch(0))).is_ok());
+    }
+
+    #[test]
+    fn window_verdict_boundaries_are_exact() {
+        assert_eq!(window_verdict(10, 10, 5), WindowVerdict::InWindow);
+        assert_eq!(window_verdict(11, 10, 5), WindowVerdict::Ahead);
+        assert_eq!(window_verdict(5, 10, 5), WindowVerdict::InWindow); // exactly `window` behind
+        assert_eq!(window_verdict(4, 10, 5), WindowVerdict::TooOld); // one further
+        assert_eq!(window_verdict(0, u64::MAX, u64::MAX), WindowVerdict::InWindow);
+        assert_eq!(window_verdict(0, u64::MAX, u64::MAX - 1), WindowVerdict::TooOld);
+        assert!(retained(5, 10, 5) && !retained(4, 10, 5));
+    }
+
+    #[test]
+    fn check_is_read_only_so_unauthenticated_input_cannot_poison_the_window() {
+        let (conv, dev) = (ConversationId::new(), DeviceId::new());
+        let ev = |counter: u64, epoch: SecurityEpoch| envelope_with_counter(conv, dev, epoch, counter);
+        let mut g = ReplayGuard::new(64);
+        g.commit(&ev(1, SecurityEpoch(0))).unwrap();
+        // forged, never authenticated: `check` must not move highest_seen
+        assert!(g.check(&ev(u64::MAX, SecurityEpoch(0))).is_ok());
+        assert!(g.commit(&ev(2, SecurityEpoch(0))).is_ok(), "genuine traffic unaffected");
+        assert_eq!(g.check(&ev(2, SecurityEpoch(0))), Err(ReplayError::Duplicate));
+    }
+
+    #[test]
+    fn stream_table_is_bounded() {
+        let (conv, dev) = (ConversationId::new(), DeviceId::new());
+        let ev = |counter: u64, epoch: SecurityEpoch| envelope_with_counter(conv, dev, epoch, counter);
+        let mut g = ReplayGuard::with_limits(8, 3);
+        for e in 0..3 {
+            g.commit(&ev(0, SecurityEpoch(e))).unwrap();
+        }
+        assert_eq!(g.commit(&ev(0, SecurityEpoch(99))), Err(ReplayError::StreamLimit));
+        assert!(g.commit(&ev(1, SecurityEpoch(0))).is_ok(), "existing streams keep working");
     }
 }

@@ -403,6 +403,77 @@ impl VoiceFrontEnd {
     }
 }
 
+// ───────────────────────────────────────────────────────── render limiter
+
+/// Safety limiter on the **render path**, applied *before* the speaker and *before* the
+/// echo-canceller reference is taken.
+///
+/// Why: a linear canceller cannot undo a saturated loudspeaker (measured: ~11 dB ERLE, see
+/// `DSP_DECISIONS.md`, scenario S2). Keeping the digital signal under a ceiling stops *us*
+/// from being the one that clips; it cannot stop an analogue amplifier driven past its own
+/// limit by the volume knob, which is why the reference is taken after this stage so the
+/// canceller models what was actually played.
+///
+/// Instant attack (the ceiling is a hard guarantee for every sample), exponential release
+/// (the gain recovers over ~50 ms instead of pumping).
+#[derive(Debug, Clone)]
+pub struct OutputLimiter {
+    ceiling: f32,
+    gain: f32,
+    release: f32,
+}
+
+impl OutputLimiter {
+    /// −1 dBFS: leaves headroom for the reconstruction filter's inter-sample overshoot.
+    pub const DEFAULT_CEILING_DBFS: f32 = -1.0;
+    const RELEASE_MS: f32 = 50.0;
+
+    pub fn new(ceiling_dbfs: f32) -> Self {
+        let ceiling = 10f32.powf(ceiling_dbfs.clamp(-24.0, 0.0) / 20.0);
+        let release = 1.0 - (-1.0 / (Self::RELEASE_MS * 1e-3 * SAMPLE_RATE as f32)).exp();
+        Self {
+            ceiling,
+            gain: 1.0,
+            release,
+        }
+    }
+
+    pub fn ceiling(&self) -> f32 {
+        self.ceiling
+    }
+
+    /// Current gain (1.0 = not limiting). Useful for diagnostics ("we are limiting hard:
+    /// tell the user the volume is too high").
+    pub fn gain(&self) -> f32 {
+        self.gain
+    }
+
+    pub fn process(&mut self, samples: &mut [f32]) {
+        for x in samples.iter_mut() {
+            // NaN/inf must never reach a DAC: treat as silence.
+            let v = if x.is_finite() { *x } else { 0.0 };
+            let peak = v.abs();
+            let needed = if peak * self.gain > self.ceiling {
+                self.ceiling / peak
+            } else {
+                1.0
+            };
+            if needed < self.gain {
+                self.gain = needed; // attack: immediate
+            } else {
+                self.gain += (needed - self.gain) * self.release;
+            }
+            *x = (v * self.gain).clamp(-self.ceiling, self.ceiling);
+        }
+    }
+}
+
+impl Default for OutputLimiter {
+    fn default() -> Self {
+        Self::new(Self::DEFAULT_CEILING_DBFS)
+    }
+}
+
 // ───────────────────────────────────────────────────── reference plumbing
 
 /// Carries the far-end signal from the decode thread (which knows what is being
@@ -689,6 +760,7 @@ impl CaptureConditioner {
 pub struct RenderConditioner {
     channels: usize,
     resampler: MonoResampler,
+    limiter: Option<OutputLimiter>,
     reference: ReferenceTap,
     mono: Vec<f32>,
     at_device: Vec<f32>,
@@ -703,10 +775,22 @@ impl RenderConditioner {
         Ok(Self {
             channels: usize::from(device_channels).max(1),
             resampler: MonoResampler::new(SAMPLE_RATE, device_rate)?,
+            limiter: Some(OutputLimiter::default()),
             reference,
             mono: Vec::new(),
             at_device: Vec::new(),
         })
+    }
+
+    /// Replace the render limiter's ceiling, or pass `None` to disable it (only sensible
+    /// when something downstream already limits).
+    pub fn set_limiter(&mut self, ceiling_dbfs: Option<f32>) {
+        self.limiter = ceiling_dbfs.map(OutputLimiter::new);
+    }
+
+    /// Current limiter gain, `1.0` when idle or disabled.
+    pub fn limiter_gain(&self) -> f32 {
+        self.limiter.as_ref().map_or(1.0, OutputLimiter::gain)
     }
 
     pub fn set_device_drift_ppm(&mut self, ppm: f64) -> Result<(), DspError> {
@@ -719,6 +803,9 @@ impl RenderConditioner {
         self.mono.clear();
         self.mono
             .extend(decoded.iter().map(|s| f32::from(*s) / 32768.0));
+        if let Some(l) = self.limiter.as_mut() {
+            l.process(&mut self.mono);
+        }
         self.reference.push(&self.mono);
         self.at_device.clear();
         self.resampler.process(&self.mono, &mut self.at_device)?;

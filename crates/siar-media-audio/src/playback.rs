@@ -55,13 +55,35 @@ impl std::error::Error for PlaybackError {}
 #[derive(Clone)]
 pub struct PlaybackQueue {
     inner: Arc<Mutex<VecDeque<i16>>>,
+    /// Total samples (all channels) the output device has asked for, underruns included.
+    /// The render clock's odometer: a device that pulls faster than nominal is drifting
+    /// whether or not we had audio ready for it.
+    requested: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl PlaybackQueue {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(VecDeque::new())),
+            requested: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
+    }
+
+    /// Cumulative samples (interleaved, all channels) the device has pulled so far.
+    pub fn samples_requested(&self) -> u64 {
+        self.requested.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Samples waiting to be played (all channels). Together with the device latency this is
+    /// the real playout delay to give the echo canceller.
+    pub fn buffered_samples(&self) -> usize {
+        self.inner.lock().expect("playback queue lock poisoned").len()
+    }
+
+    /// Test hook: take everything queued.
+    #[cfg(test)]
+    pub(crate) fn drain_all(&self) -> Vec<i16> {
+        self.inner.lock().expect("playback queue lock poisoned").drain(..).collect()
     }
 
     pub fn push(&self, samples: &[i16]) {
@@ -81,7 +103,9 @@ impl PlaybackQueue {
     /// left if the queue underruns — an audio output callback must
     /// always fill its full buffer; leaving it partially written would
     /// play back whatever garbage was already in that memory.
-    fn fill_or_silence(&self, out: &mut [i16]) {
+    pub(crate) fn fill_or_silence(&self, out: &mut [i16]) {
+        self.requested
+            .fetch_add(out.len() as u64, std::sync::atomic::Ordering::Relaxed);
         let mut buf = self.inner.lock().expect("playback queue lock poisoned");
         let available = buf.len().min(out.len());
         for (slot, sample) in out.iter_mut().zip(buf.drain(..available)) {

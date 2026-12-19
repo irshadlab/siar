@@ -881,6 +881,8 @@ pub mod link_rate_limits;
 pub mod linking_authority;
 pub mod linking_channel;
 pub mod linking_state_machine;
+#[cfg(any(kani, test))]
+mod linking_invariants;
 pub mod local_records;
 pub mod migration_fixtures;
 pub mod namespace;

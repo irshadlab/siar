@@ -120,18 +120,15 @@ fn build_associated_data(
 /// constraint. True today (`Session` re-derives its key on every
 /// `establish` call) but worth re-checking if `epoch` is ever threaded
 /// through a long-lived ratchet key instead.
-fn derive_nonce(epoch: SecurityEpoch, counter: u64) -> [u8; NONCE_LEN] {
-    let epoch_u32 = epoch.as_u64() as u32;
-    debug_assert_eq!(
-        u64::from(epoch_u32),
-        epoch.as_u64(),
-        "security epoch exceeded u32::MAX; nonce derivation truncated it"
-    );
-
+pub(crate) fn derive_nonce(epoch: SecurityEpoch, counter: u64) -> Result<[u8; NONCE_LEN], CryptoError> {
+    // Refuse, never truncate: epochs E and E + 2^32 would otherwise share a nonce under the
+    // same key (catastrophic for ChaCha20-Poly1305). This was a `debug_assert` that vanished
+    // in release builds.
+    let epoch_u32 = u32::try_from(epoch.as_u64()).map_err(|_| CryptoError::EpochOutOfRange)?;
     let mut nonce = [0u8; NONCE_LEN];
     nonce[..4].copy_from_slice(&epoch_u32.to_be_bytes());
     nonce[4..].copy_from_slice(&counter.to_be_bytes());
-    nonce
+    Ok(nonce)
 }
 
 /// Encrypts `plaintext` into a `SecureMessageEnvelope`. `cipher` is
@@ -161,7 +158,7 @@ pub fn encrypt_envelope(
         message_type,
         epoch,
     );
-    let nonce_bytes = derive_nonce(epoch, counter);
+    let nonce_bytes = derive_nonce(epoch, counter)?;
     let nonce = Nonce::from_slice(&nonce_bytes);
 
     let sealed = cipher
@@ -217,7 +214,7 @@ pub fn decrypt_envelope(
         message_type,
         envelope.epoch,
     );
-    let nonce_bytes = derive_nonce(envelope.epoch, envelope.counter);
+    let nonce_bytes = derive_nonce(envelope.epoch, envelope.counter)?;
     let nonce = Nonce::from_slice(&nonce_bytes);
 
     let mut sealed = Vec::with_capacity(envelope.ciphertext.len() + TAG_LEN);
@@ -320,16 +317,33 @@ mod tests {
     #[test]
     fn nonce_derivation_is_a_pure_function_of_epoch_and_counter() {
         assert_eq!(
-            derive_nonce(SecurityEpoch(1), 42),
-            derive_nonce(SecurityEpoch(1), 42)
+            derive_nonce(SecurityEpoch(1), 42).unwrap(),
+            derive_nonce(SecurityEpoch(1), 42).unwrap()
         );
         assert_ne!(
-            derive_nonce(SecurityEpoch(1), 42),
-            derive_nonce(SecurityEpoch(2), 42)
+            derive_nonce(SecurityEpoch(1), 42).unwrap(),
+            derive_nonce(SecurityEpoch(2), 42).unwrap()
         );
         assert_ne!(
-            derive_nonce(SecurityEpoch(1), 42),
-            derive_nonce(SecurityEpoch(1), 43)
+            derive_nonce(SecurityEpoch(1), 42).unwrap(),
+            derive_nonce(SecurityEpoch(1), 43).unwrap()
+        );
+    }
+
+    #[test]
+    fn epochs_beyond_the_nonce_width_are_refused_not_truncated() {
+        let edge = SecurityEpoch(SecurityEpoch::MAX_ENVELOPE_EPOCH);
+        assert!(derive_nonce(edge, 1).is_ok());
+        for bad in [u64::from(u32::MAX) + 1, (1u64 << 32) + 5, u64::MAX] {
+            assert!(matches!(
+                derive_nonce(SecurityEpoch(bad), 1),
+                Err(CryptoError::EpochOutOfRange)
+            ));
+        }
+        // epoch 5 and 5 + 2^32 used to collide; now the second cannot even be encrypted.
+        assert_ne!(
+            derive_nonce(SecurityEpoch(5), 9).unwrap(),
+            derive_nonce(SecurityEpoch(6), 9).unwrap()
         );
     }
 

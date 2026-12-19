@@ -1,0 +1,25 @@
+[package]
+name = "siar-call-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Realtime call control (Part 29): deterministic, I/O-free call state machine, arbitration, reconnect, admission."
+
+[dependencies]
+siar-call-protocol.workspace = true
+siar-domain.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[features]
+# Scripted security, directory and a deterministic simulated network for tests (§264).
+testkit = []
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

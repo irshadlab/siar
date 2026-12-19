@@ -100,8 +100,19 @@ pub const EPOCH_LENGTH_MILLIS: u64 = 60 * 60 * 1000;
 /// custom `Serialize` impl needed) so it can travel in a check-in
 /// message the same way every other wire-facing type in this workspace
 /// does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+// cryptaudit:allow(CA011) a mailbox address is passed by value and used as a HashMap key; it is a lookup index, not key material
+// cryptaudit:allow(CA012) the token is sent on the wire by design (check-in messages)
+// cryptaudit:allow(CA013) equality is used for map lookup; comparing against a *secret* never happens here
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct MailboxToken(pub [u8; 32]);
+
+/// Redacted: the token addresses a mailbox, so logging it links a log line to a conversation.
+/// Only a 2-byte prefix is shown (enough to tell tokens apart in a debug session).
+impl std::fmt::Debug for MailboxToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "MailboxToken({:02x}{:02x}..)", self.0[0], self.0[1])
+    }
+}
 
 /// The current epoch number for `now_millis` — both sides of a pair
 /// compute this independently from their own (approximately synced)
@@ -121,6 +132,7 @@ pub fn epoch_for(now_millis: u64) -> u64 {
 /// A per-pair root secret, derived once from an ECDH exchange and
 /// reused to derive every epoch's [`MailboxToken`] for that pair — see
 /// this file's top doc comment for the full derivation and its limits.
+#[derive(zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct MailboxTokenSecret([u8; 32]);
 
 impl MailboxTokenSecret {
@@ -129,10 +141,12 @@ impl MailboxTokenSecret {
     /// the same ECDH exchange, just fed into a differently-labeled
     /// derivation to keep the two resulting secrets independent.
     pub fn establish(us: &DeviceIdentity, peer_x25519_public: &X25519PublicKey) -> Self {
-        let shared = us.diffie_hellman(peer_x25519_public);
-        let mut input = Vec::with_capacity(ROOT_SECRET_DOMAIN.len() + shared.len());
+        // Both the raw ECDH output and the KDF input hold the shared secret: wipe them on drop.
+        let shared = zeroize::Zeroizing::new(us.diffie_hellman(peer_x25519_public));
+        let mut input =
+            zeroize::Zeroizing::new(Vec::with_capacity(ROOT_SECRET_DOMAIN.len() + shared.len()));
         input.extend_from_slice(ROOT_SECRET_DOMAIN);
-        input.extend_from_slice(&shared);
+        input.extend_from_slice(&shared[..]);
         Self(*blake3::hash(&input).as_bytes())
     }
 
@@ -143,7 +157,7 @@ impl MailboxTokenSecret {
     /// once with different epoch numbers rather than juggling multiple
     /// timestamps.
     pub fn token_for_epoch(&self, epoch: u64) -> MailboxToken {
-        let mut input = Vec::with_capacity(TOKEN_DOMAIN.len() + 32 + 8);
+        let mut input = zeroize::Zeroizing::new(Vec::with_capacity(TOKEN_DOMAIN.len() + 32 + 8));
         input.extend_from_slice(TOKEN_DOMAIN);
         input.extend_from_slice(&self.0);
         input.extend_from_slice(&epoch.to_le_bytes());
@@ -154,6 +168,14 @@ impl MailboxTokenSecret {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debug_output_does_not_reveal_the_whole_token() {
+        let t = MailboxToken([0xAB; 32]);
+        let s = format!("{t:?}");
+        assert_eq!(s, "MailboxToken(abab..)");
+        assert!(!s.contains(&"ab".repeat(8)));
+    }
 
     #[test]
     fn both_sides_derive_the_same_root_secret_and_the_same_token() {

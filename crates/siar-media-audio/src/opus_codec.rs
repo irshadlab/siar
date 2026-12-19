@@ -73,6 +73,44 @@ impl OpusEncoder {
     }
 }
 
+impl OpusEncoder {
+    /// Network-call tuning: in-band FEC (so the *next* packet can repair one lost packet via
+    /// `AudioDecoder::decode(.., fec = true)`) sized to the loss the transport observes, plus
+    /// DTX so silence costs ~nothing. `expected_loss_percent` is clamped to 0..=100. Call this
+    /// again whenever the measured loss changes: Opus spends FEC bits only in proportion to it.
+    pub fn tune_for_call(&mut self, expected_loss_percent: u8) -> Result<(), EncodeError> {
+        let map = |what: &'static str| move |e| EncodeError::Backend(format!("opus {what}: {e}"));
+        self.inner.set_inband_fec(expected_loss_percent > 0).map_err(map("set_inband_fec"))?;
+        self.inner
+            .set_packet_loss_perc(i32::from(expected_loss_percent.min(100)))
+            .map_err(map("set_packet_loss_perc"))?;
+        self.inner.set_dtx(true).map_err(map("set_dtx"))?;
+        Ok(())
+    }
+
+    /// Voice-message tuning: nothing is real-time, so spend CPU for quality — complexity 10,
+    /// constrained VBR off (true VBR), no FEC (a stored file has no lost packets), no DTX
+    /// (a stored message should keep room tone rather than gate it to nothing).
+    pub fn tune_for_voice_message(&mut self) -> Result<(), EncodeError> {
+        let map = |what: &'static str| move |e| EncodeError::Backend(format!("opus {what}: {e}"));
+        self.inner.set_complexity(10).map_err(map("set_complexity"))?;
+        self.inner.set_vbr(true).map_err(map("set_vbr"))?;
+        self.inner.set_vbr_constraint(false).map_err(map("set_vbr_constraint"))?;
+        self.inner.set_inband_fec(false).map_err(map("set_inband_fec"))?;
+        self.inner.set_dtx(false).map_err(map("set_dtx"))?;
+        Ok(())
+    }
+
+    /// Encoder look-ahead in samples at 48 kHz (needed as the container's pre-skip so the
+    /// first decoded sample lines up with the first input sample).
+    pub fn lookahead_samples(&mut self) -> Result<u32, EncodeError> {
+        self.inner
+            .get_lookahead()
+            .map(|n| n.max(0) as u32)
+            .map_err(|e| EncodeError::Backend(format!("opus get_lookahead: {e}")))
+    }
+}
+
 impl AudioEncoder for OpusEncoder {
     fn encode(&mut self, pcm: &[i16]) -> Result<EncodedAudioFrame, EncodeError> {
         if pcm.is_empty() || !pcm.len().is_multiple_of(self.channels.count()) {

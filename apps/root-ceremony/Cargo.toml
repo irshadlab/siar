@@ -17,3 +17,4 @@ clap = { version = "4", features = ["derive"] }
 anyhow.workspace = true
 ed25519-dalek.workspace = true
 postcard.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }

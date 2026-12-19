@@ -1,0 +1,29 @@
+[package]
+name = "siar-call-coordinator"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Sans-I/O glue for realtime calls (Part 29): call controller + key lifecycle + prioritised sealed media egress + persisted history."
+
+[dependencies]
+siar-call-core.workspace = true
+siar-call-protocol.workspace = true
+siar-call-security.workspace = true
+siar-call-adapters.workspace = true
+siar-calls = { path = "../siar-calls" }
+siar-media-core.workspace = true
+siar-domain.workspace = true
+blake3.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+siar-call-core = { workspace = true, features = ["testkit"] }
+siar-call-adapters.workspace = true
+siar-storage.workspace = true
+siar-crypto.workspace = true
+siar-identity-multidevice.workspace = true
+siar-media-av1 = { path = "../siar-media-av1" }  # desktop-only: used by the integration test only

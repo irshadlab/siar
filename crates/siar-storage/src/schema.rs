@@ -208,5 +208,26 @@ pub(crate) fn apply(db: &Database) -> Result<(), StorageError> {
     )
     .map_err(StorageError::from_stoolap)?;
 
+    // Call history, missed calls and the crash journal (Part 29 §92–98). The `sealed` column is
+    // an opaque authenticated-encrypted record (`siar-call-security::HistoryVault`): peer,
+    // direction, times and duration are never visible to the database. Only the call id (already
+    // a random value) and the record kind are in the clear, which is what makes per-call
+    // deletion and journal lookup possible.
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS call_records (
+            call_id TEXT NOT NULL,
+            kind    TEXT NOT NULL,
+            sealed  TEXT NOT NULL
+        )",
+        (),
+    )
+    .map_err(StorageError::from_stoolap)?;
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_call_records_id_kind
+         ON call_records (call_id, kind)",
+        (),
+    )
+    .map_err(StorageError::from_stoolap)?;
+
     Ok(())
 }

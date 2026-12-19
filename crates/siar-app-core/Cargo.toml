@@ -19,6 +19,7 @@ siar-abuse.workspace = true
 siar-crypto-mls.workspace = true
 siar-protocol.workspace = true
 siar-media-image.workspace = true
+siar-voice-message.workspace = true
 siar-identity-multidevice.workspace = true
 siar-backup.workspace = true
 tokio.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "siar-voice-message"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "SVM1 voice-message container: parse/serialize/validate only. No codec, no audio devices."
+
+[dependencies]
+thiserror.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }

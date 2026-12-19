@@ -79,8 +79,23 @@ pub trait RecoveryKeyDerivation {
 /// §38's other half — the ONE thing allowed to leave the device: a
 /// fixed-size derived key, `Serialize`/`Deserialize` on purpose (this
 /// is what's meant to travel).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+// cryptaudit:allow(CA012) by design: this is the one value meant to travel (see above)
+#[derive(Clone, Eq, serde::Serialize, serde::Deserialize, Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct DerivedRecoveryKey(pub [u8; 32]);
+
+/// Never prints the key: it proves recovery, so a log line containing it is a credential leak.
+impl std::fmt::Debug for DerivedRecoveryKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DerivedRecoveryKey(<redacted>)")
+    }
+}
+
+/// Constant-time: `blake3::Hash` equality does not exit early on the first differing byte.
+impl PartialEq for DerivedRecoveryKey {
+    fn eq(&self, other: &Self) -> bool {
+        blake3::Hash::from_bytes(self.0) == blake3::Hash::from_bytes(other.0)
+    }
+}
 
 impl DerivedRecoveryKey {
     /// A commitment for [`RecoveryPolicy::RecoverySecret`] to store —

@@ -412,7 +412,7 @@ impl Core {
         &self.power
     }
 
-    fn peers(&self) -> std::sync::MutexGuard<'_, PeerRegistry> {
+    pub(crate) fn peers(&self) -> std::sync::MutexGuard<'_, PeerRegistry> {
         self.peers.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -522,6 +522,32 @@ impl Core {
                 tracing::debug!(error = %e, "couldn’t queue a file for a contact’s other device");
             }
         }
+    }
+
+    /// Fetch, decrypt and validate a received voice message. Refuses a reference that cannot be
+    /// a voice message *before* any network traffic (wrong media type, or larger than the biggest
+    /// legal container plus AEAD framing), and rejects bytes that are not a valid `SVM1`
+    /// container after decryption. `Err` is a sentence for the user.
+    pub async fn fetch_voice_message(
+        &self,
+        peer: &PeerTicket,
+        reference: &siar_domain::AttachmentReference,
+    ) -> Result<siar_voice_message::VoiceMessage, String> {
+        /// 12-byte nonce + 16-byte Poly1305 tag around the container.
+        const AEAD_OVERHEAD: u64 = 28;
+        if reference.media_type != siar_domain::MediaType::AudioOpus {
+            return Err("That isn’t a voice message.".into());
+        }
+        if reference.encrypted_size.bytes()
+            > siar_voice_message::MAX_CONTAINER_BYTES as u64 + AEAD_OVERHEAD
+        {
+            return Err("That voice message is too long.".into());
+        }
+        let plaintext = self.service.fetch_attachment(peer, reference).await.map_err(|e| {
+            tracing::warn!(error = %e, "voice message fetch failed");
+            "The sender couldn’t be reached.".to_owned()
+        })?;
+        crate::attach::validate_voice_message(&plaintext)
     }
 
     async fn fan_out_text(&self, conversation: ConversationId, text: &siar_domain::MessageText) {

@@ -74,16 +74,28 @@ impl std::error::Error for CaptureError {}
 #[derive(Clone)]
 pub struct SharedPcmBuffer {
     inner: Arc<Mutex<VecDeque<i16>>>,
+    /// Total samples (all channels) the device has delivered since start, counted *before*
+    /// the overflow cap drops anything. This is the capture clock's own odometer: the
+    /// clock-drift estimator needs what the device produced, not what the encoder kept.
+    delivered: Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl SharedPcmBuffer {
     pub(crate) fn new() -> Self {
         Self {
             inner: Arc::new(Mutex::new(VecDeque::new())),
+            delivered: Arc::new(std::sync::atomic::AtomicU64::new(0)),
         }
     }
 
+    /// Cumulative samples (interleaved, all channels) delivered by the device so far.
+    pub fn samples_delivered(&self) -> u64 {
+        self.delivered.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(crate) fn push(&self, samples: &[i16]) {
+        self.delivered
+            .fetch_add(samples.len() as u64, std::sync::atomic::Ordering::Relaxed);
         let mut buf = self.inner.lock().expect("pcm buffer lock poisoned");
         buf.extend(samples.iter().copied());
         // Bound the buffer so a stalled consumer (encoding loop wedged,

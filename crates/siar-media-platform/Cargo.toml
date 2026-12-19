@@ -1,0 +1,19 @@
+[package]
+name = "siar-media-platform"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Picks the hardware codec backend for the OS this build targets."
+
+[dependencies]
+siar-media-core.workspace = true
+siar-media-hw.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+siar-media-vaapi.workspace = true
+[target.'cfg(target_os = "macos")'.dependencies]
+siar-media-videotoolbox.workspace = true
+[target.'cfg(windows)'.dependencies]
+siar-media-mediafoundation.workspace = true

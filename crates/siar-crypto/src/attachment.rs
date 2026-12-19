@@ -22,6 +22,7 @@ const NONCE_LEN: usize = 12;
 /// Serializable so it can travel inside an already-encrypted message
 /// envelope (plan.md §23: "send attachment key only within the encrypted
 /// message envelope" — never on its own, never alongside the blob).
+// cryptaudit:allow(CA012) by design: the key travels only inside an already-encrypted envelope (see above)
 #[derive(Clone, Serialize, Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct AttachmentKey([u8; 32]);
 

@@ -65,7 +65,10 @@
 //! the next compile as the actual test of this specific addition.
 
 pub mod jitter;
+pub mod fragment;
 pub mod pipeline;
+pub mod repair;
+pub mod scheduler;
 pub mod session;
 pub mod shutdown;
 pub mod transport;

@@ -1319,3 +1319,76 @@ async fn group_members_reach_each_other_without_contacts_and_after_a_restart() {
     })
     .await;
 }
+
+/// A voice message travels the same encrypted-attachment path as a file: Alice's client writes an
+/// `SVM1` file, the core validates and sends it, and Bob fetches, decrypts and validates it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_voice_message_is_encrypted_delivered_and_validated_on_both_ends() {
+    use siar_voice_message::{VoiceMessage, DEFAULT_WAVEFORM, FRAME_SAMPLES, SAMPLE_RATE};
+
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-voice-{}", std::process::id()));
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    let (ticket_a, ticket_b) = (
+        a.hub.read(|s| s.identity.ticket.clone()),
+        b.hub.read(|s| s.identity.ticket.clone()),
+    );
+    a.tx.send(AppCommand::PairWithTicket { ticket_text: ticket_b }).await.unwrap();
+    b.tx.send(AppCommand::PairWithTicket { ticket_text: ticket_a }).await.unwrap();
+    wait_until("A can send", || {
+        a.hub.read(|s| s.selected.map(|c| s.can_send(c)).unwrap_or(false))
+    })
+    .await;
+    wait_until("B paired", || b.hub.read(|s| s.selected.is_some())).await;
+    let conv_a = a.hub.read(|s| s.selected.unwrap());
+    let conv_b = b.hub.read(|s| s.selected.unwrap());
+
+    // A recording as the audio crate produces it (packet bytes are opaque to the container).
+    let original = VoiceMessage {
+        sample_rate: SAMPLE_RATE,
+        pre_skip: 312,
+        samples: (100 * FRAME_SAMPLES) as u64 - 312,
+        waveform: (0..DEFAULT_WAVEFORM as u8).map(|i| i.wrapping_mul(3)).collect(),
+        packets: (0..100u8).map(|i| vec![i.wrapping_add(1); 60 + usize::from(i % 9)]).collect(),
+    };
+    std::fs::create_dir_all(&tmp).unwrap();
+    let good = tmp.join("note.svm");
+    std::fs::write(&good, original.to_bytes()).unwrap();
+
+    // A broken recording is refused on the sender's side and never reaches Bob.
+    let bad = tmp.join("broken.svm");
+    std::fs::write(&bad, b"SVM1 definitely not a container").unwrap();
+    a.hub.dispatch(AppCommand::SendAttachment {
+        conversation: conv_a,
+        path: bad.to_string_lossy().into_owned(),
+    });
+
+    a.hub.dispatch(AppCommand::SendAttachment {
+        conversation: conv_a,
+        path: good.to_string_lossy().into_owned(),
+    });
+    wait_until("the voice message reached Bob", || attachments_in(&b, conv_b) >= 1).await;
+    assert_eq!(attachments_in(&b, conv_b), 1, "only the valid recording was delivered");
+
+    let reference = b.hub.read(|s| {
+        s.timelines[&conv_b]
+            .visible()
+            .find_map(|m| match &m.content {
+                siar_domain::MessageContent::Attachment(r) => Some(r.clone()),
+                _ => None,
+            })
+            .unwrap()
+    });
+    assert_eq!(reference.media_type, siar_domain::MediaType::AudioOpus);
+
+    let peer = b.core.peers().ticket(conv_b).cloned().expect("B knows A");
+    let received = b.core.fetch_voice_message(&peer, &reference).await.expect("fetch + validate");
+    assert_eq!(received, original, "decrypted container is byte-for-byte what A recorded");
+    assert_eq!(received.duration_ms(), original.duration_ms());
+
+    // A reference pretending to be a voice message but typed as an image is refused up front.
+    let mut mislabeled = reference.clone();
+    mislabeled.media_type = siar_domain::MediaType::ImagePng;
+    assert!(b.core.fetch_voice_message(&peer, &mislabeled).await.is_err());
+}

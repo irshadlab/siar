@@ -22,6 +22,7 @@
 
 mod blob_codec;
 mod blob_repo;
+mod call_record_repo;
 mod contact_repo;
 mod error;
 mod group_repo;
@@ -32,6 +33,7 @@ mod schema;
 mod security_event_repo;
 
 pub use blob_repo::{BlobRepository, StoolapBlobRepository};
+pub use call_record_repo::{CallRecordRepository, StoolapCallRecordRepository, KIND_HISTORY, KIND_JOURNAL, KIND_MISSED};
 pub use contact_repo::{ContactRepository, StoolapContactRepository, StoredContact};
 pub use error::StorageError;
 pub use group_repo::{GroupRepository, StoolapGroupRepository};

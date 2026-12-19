@@ -2,6 +2,7 @@
 
 use crate::{
     blob_handler::{BlobProtocolHandler, BlobStore, BLOB_ALPN},
+    calls_handler::{serve_call_connection, CallsProtocolHandler, CallsSink, CALLS_ALPN, CALL_SIGNAL_MAX},
     files_handler::{FilesFrameSink, FilesProtocolHandler, FILES_ALPN, FILES_MAX_FRAME},
     handler::MessagingProtocolHandler,
     local_discovery::{spawn_local_discovery_task, LocalPeerDirectory},
@@ -26,6 +27,7 @@ pub struct SiarEndpoint {
     endpoint: Endpoint,
     router: Router,
     pool: ConnectionPool,
+    calls_sink: Option<Arc<dyn CallsSink>>,
     local_peers: Arc<LocalPeerDirectory>,
     /// One persistent, ordered `files/1` stream per peer (see
     /// `files_handler`'s module docs).
@@ -60,6 +62,19 @@ impl SiarEndpoint {
         incoming: mpsc::Sender<crate::handler::IncomingFrame>,
         blob_store: Arc<dyn BlobStore>,
         files: Option<Arc<dyn FilesFrameSink>>,
+    ) -> Result<Self, TransportError> {
+        Self::bind_with_calls(secret_key, incoming, blob_store, files, None).await
+    }
+
+    /// [`Self::bind_with_files`], additionally routing `call/1` (Part 29) connections to `calls`:
+    /// reliable signalling frames on unidirectional streams, media as QUIC datagrams. With `None`
+    /// the endpoint neither accepts nor dials that protocol.
+    pub async fn bind_with_calls(
+        secret_key: SecretKey,
+        incoming: mpsc::Sender<crate::handler::IncomingFrame>,
+        blob_store: Arc<dyn BlobStore>,
+        files: Option<Arc<dyn FilesFrameSink>>,
+        calls: Option<Arc<dyn CallsSink>>,
     ) -> Result<Self, TransportError> {
         // iroh 1.0's `Endpoint::builder` takes a `Preset` (a bundle of
         // defaults) instead of the old zero-arg builder. `presets::N0`
@@ -115,12 +130,16 @@ impl SiarEndpoint {
         if let Some(sink) = files {
             builder = builder.accept(FILES_ALPN, FilesProtocolHandler::new(sink));
         }
+        if let Some(sink) = &calls {
+            builder = builder.accept(CALLS_ALPN, CallsProtocolHandler::new(Arc::clone(sink)));
+        }
         let router = builder.spawn();
 
         Ok(Self {
             endpoint,
             router,
             pool: ConnectionPool::default(),
+            calls_sink: calls,
             local_peers,
             files_streams: std::sync::Mutex::new(std::collections::HashMap::new()),
         })
@@ -174,6 +193,50 @@ impl SiarEndpoint {
             .map_err(|e| TransportError::Connect(e.to_string()))?;
         self.pool.insert(peer.id, alpn, connection.clone());
         Ok(connection)
+    }
+
+    /// A live `call/1` connection to `peer`, dialled on demand. A freshly dialled connection gets
+    /// the same receive loops as an accepted one: the peer answers on the connection we opened.
+    async fn call_connection(&self, peer: EndpointAddr) -> Result<iroh::endpoint::Connection, TransportError> {
+        let Some(sink) = &self.calls_sink else {
+            return Err(TransportError::Connect("this endpoint was bound without call/1".into()));
+        };
+        if let Some(conn) = self.pool.get_live(&peer.id, CALLS_ALPN) {
+            return Ok(conn);
+        }
+        let connection = self
+            .endpoint
+            .connect(peer.clone(), CALLS_ALPN)
+            .await
+            .map_err(|e| TransportError::Connect(e.to_string()))?;
+        self.pool.insert(peer.id, CALLS_ALPN, connection.clone());
+        tokio::spawn(serve_call_connection(connection.clone(), Arc::clone(sink)));
+        Ok(connection)
+    }
+
+    /// One reliable signalling frame (≤ [`CALL_SIGNAL_MAX`]) on its own unidirectional stream:
+    /// no head-of-line blocking between messages, delivery or an error.
+    pub async fn send_call_signal(&self, peer: EndpointAddr, bytes: &[u8]) -> Result<(), TransportError> {
+        if bytes.len() > CALL_SIGNAL_MAX {
+            return Err(TransportError::Write("call signalling frame over the limit".into()));
+        }
+        let connection = self.call_connection(peer).await?;
+        let mut send = connection.open_uni().await.map_err(|e| TransportError::Write(e.to_string()))?;
+        send.write_all(bytes).await.map_err(|e| TransportError::Write(e.to_string()))?;
+        send.finish().map_err(|e| TransportError::Write(e.to_string()))?;
+        Ok(())
+    }
+
+    /// One media datagram, unreliable and unordered. Larger than the path allows is an error:
+    /// callers fragment to [`Self::call_max_datagram`].
+    pub async fn send_call_datagram(&self, peer: EndpointAddr, datagram: Vec<u8>) -> Result<(), TransportError> {
+        let connection = self.call_connection(peer).await?;
+        connection.send_datagram(bytes::Bytes::from(datagram)).map_err(|e| TransportError::Write(e.to_string()))
+    }
+
+    /// Largest datagram the path carries right now (None: datagrams unsupported or not connected).
+    pub async fn call_max_datagram(&self, peer: EndpointAddr) -> Option<usize> {
+        self.call_connection(peer).await.ok()?.max_datagram_size()
     }
 
     /// Sends one `files/1` frame to `peer`, in order after every frame

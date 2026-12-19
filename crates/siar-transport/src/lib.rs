@@ -33,6 +33,7 @@
 //! ships a 0.95.x-compatible release.
 
 mod blob_handler;
+mod calls_handler;
 mod endpoint;
 mod error;
 mod files_handler;
@@ -41,6 +42,7 @@ mod local_discovery;
 mod pool;
 
 pub use blob_handler::{BlobStore, BLOB_ALPN};
+pub use calls_handler::{CallsSink, CALLS_ALPN, CALL_SIGNAL_MAX};
 pub use endpoint::{SiarEndpoint, MESSENGER_ALPN};
 pub use error::TransportError;
 pub use files_handler::{

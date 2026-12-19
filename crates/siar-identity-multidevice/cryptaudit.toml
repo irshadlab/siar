@@ -1,0 +1,80 @@
+# Triage of cryptaudit findings for this crate. Every entry says why it is not a leak.
+# Real secrets (DerivedRecoveryKey, PushToken) were fixed in code instead of listed here.
+# Review again whenever one of these types gains a genuinely secret field.
+
+[[allow]]
+rule = "CA010"
+path = "**/enterprise_policy.rs"
+reason = "heuristic matched the word 'key' in boolean policy flags (hardware_key_support); no key material"
+[[allow]]
+rule = "CA012"
+path = "**/enterprise_policy.rs"
+reason = "same: boolean policy flags, serialised on purpose"
+[[allow]]
+rule = "CA013"
+path = "**/enterprise_policy.rs"
+reason = "same: boolean policy flags"
+
+[[allow]]
+rule = "CA010"
+path = "**/invite.rs"
+reason = "ephemeral_link_key is the invite's PUBLIC key, which is shown in the QR code by design"
+[[allow]]
+rule = "CA012"
+path = "**/invite.rs"
+reason = "public ephemeral key is part of the signed invite payload"
+
+[[allow]]
+rule = "CA010"
+path = "**/secure_storage.rs"
+reason = "DevicePrekeyBundle.identity_key is a public key; DeviceSessionPresentation.device_key_proof is a signature presented to peers"
+[[allow]]
+rule = "CA012"
+path = "**/secure_storage.rs"
+reason = "both are wire/storage types by design"
+[[allow]]
+rule = "CA013"
+path = "**/secure_storage.rs"
+reason = "public key equality, no secret compared"
+[[allow]]
+rule = "CA015"
+path = "**/secure_storage.rs"
+reason = "nothing secret held: public key and a signature"
+
+[[allow]]
+rule = "CA010"
+path = "**/discovery_privacy.rs"
+reason = "rotating discovery tokens and token epochs are broadcast over the air by design; an epoch is a counter"
+[[allow]]
+rule = "CA011"
+path = "**/discovery_privacy.rs"
+reason = "DiscoveryTokenEpoch is a Copy counter"
+[[allow]]
+rule = "CA012"
+path = "**/discovery_privacy.rs"
+reason = "broadcast values and device metadata are serialised on purpose"
+[[allow]]
+rule = "CA013"
+path = "**/discovery_privacy.rs"
+reason = "public broadcast values; no secret compared"
+[[allow]]
+rule = "CA015"
+path = "**/discovery_privacy.rs"
+reason = "public broadcast value / privacy-sensitive metadata, not key material"
+
+[[allow]]
+rule = "CA010"
+path = "**/recovery.rs"
+reason = "RecoveryPolicy holds blake3(derived_key), a one-way commitment that the directory publishes by design"
+[[allow]]
+rule = "CA011"
+path = "**/recovery.rs"
+reason = "RecoveryPolicy commitment is public"
+[[allow]]
+rule = "CA012"
+path = "**/recovery.rs"
+reason = "RecoveryPolicy is serialised into the public directory by design"
+[[allow]]
+rule = "CA013"
+path = "**/recovery.rs"
+reason = "comparing public commitments"

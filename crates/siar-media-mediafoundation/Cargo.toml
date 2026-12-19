@@ -1,0 +1,18 @@
+[package]
+name = "siar-media-mediafoundation"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Windows hardware video codecs (Media Foundation transforms). Thin backend behind siar-media-hw::CodecBackend."
+
+[dependencies]
+siar-media-core.workspace = true
+siar-media-hw.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+# Windows only. Microsoft's own `windows` crate: typed COM bindings, so a wrong call is a
+# compile error, not a runtime HRESULT.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Media_MediaFoundation", "Win32_System_Com", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi"] }

@@ -1,0 +1,12 @@
+[package]
+name = "siar-media-hw"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Platform-neutral half of hardware video codecs: backend registry, thread-bound session bridge, H.264 bitstream plumbing. No OS APIs."
+
+[dependencies]
+siar-media-core.workspace = true
+tracing.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }

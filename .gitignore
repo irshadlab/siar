@@ -27,3 +27,6 @@ deploy/*
 sys-arch-local/
 archive/backups/
 archive/tarballs/
+
+# Quiet
+.quiet

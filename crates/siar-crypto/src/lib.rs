@@ -111,6 +111,8 @@ mod restore_safety;
 mod revocation;
 mod session;
 mod trust;
+#[cfg(any(kani, test))]
+mod verification;
 
 pub use attachment::{
     decrypt_attachment, encrypt_attachment, AttachmentKey, BlobHash, EncryptedBlob,
@@ -133,7 +135,7 @@ pub use platform_keystore::KeyStorageBackend;
 pub use pseudonym::{
     derive_rotating_discovery_id, derive_scoped_pseudonym, RotatingDiscoveryId, ScopedPseudonym,
 };
-pub use replay::{ReplayError, ReplayGuard};
+pub use replay::{ReplayError, ReplayGuard, WindowVerdict, DEFAULT_MAX_STREAMS};
 pub use restore_safety::{decide_restore, RestoreDecision};
 pub use revocation::{is_epoch_stale_after_revocation, DeviceRevocation, RevocationReason};
 pub use session::Session;

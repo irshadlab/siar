@@ -942,6 +942,215 @@ async fn a_second_device_links_through_the_same_commands_the_window_sends() {
     assert!(!a.hub.read(|s| s.link.restart_needed));
 }
 
+fn notice_of(n: &Node) -> Option<(siar_ui_model::NoticeLevel, String)> {
+    n.hub.read(|s| s.notice.as_ref().map(|x| (x.level, x.text.clone())))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_wrong_link_code_is_rejected_on_the_joining_device_right_away() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-link-deny-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+
+    a.hub.dispatch(AppCommand::LinkOpenOffer);
+    wait_until("the offer is shown", || a.hub.read(|s| s.link.offer.is_some())).await;
+    let offer = a.hub.read(|s| s.link.offer.clone()).unwrap();
+
+    b.hub.dispatch(AppCommand::LinkJoin {
+        ticket_text: offer.ticket.clone(),
+        code: "AAAA-AAAA-AAAA-AAAA".into(),
+    });
+    // The joining device itself must say so — within seconds, not after the 10-minute wait.
+    wait_until("B is told the request was refused", || {
+        notice_of(&b).is_some_and(|(_, t)| t.contains("did not accept"))
+    })
+    .await;
+    let (level, text) = notice_of(&b).unwrap();
+    assert_eq!(level, siar_ui_model::NoticeLevel::Warning);
+    assert!(text.contains("try again"), "the notice must say what to do next: {text}");
+    // ...without revealing *why* (wrong vs expired vs declined is an oracle for guessers).
+    assert!(b.core.link_join.lock().unwrap().is_none(), "nothing keeps waiting");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn an_unanswered_join_request_ends_with_one_message_not_silence() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-link-expire-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+
+    // B has asked A and the 10 minutes are up (no reply ever came).
+    let approver = siar_messaging::PeerTicket::decode(&a.hub.read(|s| s.identity.ticket.clone()))
+        .unwrap()
+        .endpoint_addr
+        .id;
+    *b.core.link_join.lock().unwrap() = Some(crate::link_flow::JoinWait {
+        approver,
+        approver_ticket: String::new(),
+        until: Instant::now(),
+    });
+    b.hub.update(|s| s.notice = None);
+
+    b.core.refresh_link_state(); // what the 5-second tick does
+    let (level, text) = notice_of(&b).expect("a message, not silence");
+    assert_eq!(level, siar_ui_model::NoticeLevel::Warning);
+    assert!(text.contains("No answer"), "{text}");
+    assert!(b.core.link_join.lock().unwrap().is_none());
+
+    // Exactly once: the next ticks must not repeat it.
+    b.hub.update(|s| s.notice = None);
+    b.core.refresh_link_state();
+    assert!(notice_of(&b).is_none(), "the expiry notice must not repeat");
+}
+
+/// Link `b` to `a` through the same commands the window sends. `share`: give B A's contacts.
+async fn link_devices(a: &Node, b: &Node, share: bool) {
+    a.hub.dispatch(AppCommand::LinkOpenOffer);
+    wait_until("offer", || a.hub.read(|s| s.link.offer.is_some())).await;
+    let offer = a.hub.read(|s| s.link.offer.clone()).unwrap();
+    b.hub.dispatch(AppCommand::LinkJoin { ticket_text: offer.ticket, code: offer.code });
+    wait_until("request waits on A", || a.hub.read(|s| !s.link.pending.is_empty())).await;
+    let waiting = a.hub.read(|s| s.link.pending[0].device_id);
+    a.hub.dispatch(AppCommand::LinkApprove { device: waiting, share_contacts: share });
+    wait_until("both list each other", || {
+        a.hub.read(|s| s.devices.all().len() == 2) && b.hub.read(|s| s.devices.all().len() == 2)
+    })
+    .await;
+}
+
+fn ticket_of(n: &Node) -> String {
+    n.hub.read(|s| s.identity.ticket.clone())
+}
+
+fn conv_of_ticket(t: &str) -> siar_domain::ConversationId {
+    crate::peers::conversation_for(&siar_messaging::PeerTicket::decode(t).unwrap())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_contact_added_after_linking_reaches_the_other_device_in_both_directions() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-push-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await; // first device
+    let b = start_node(&tmp.join("b")).await; // second device
+    let c = start_node(&tmp.join("c")).await; // a contact A makes later
+    let d = start_node(&tmp.join("d")).await; // a contact B makes later
+    link_devices(&a, &b, true).await;
+
+    // Linking is over; only now does A meet Carol.
+    let (tc, td) = (ticket_of(&c), ticket_of(&d));
+    a.hub.dispatch(AppCommand::PairWithTicket { ticket_text: tc.clone() });
+    let conv_c = conv_of_ticket(&tc);
+    wait_until("B learns the contact A made after linking", || b.hub.read(|s| s.can_send(conv_c)))
+        .await;
+
+    // And the other way: B meets Dan; A (the approver) learns him.
+    b.hub.dispatch(AppCommand::PairWithTicket { ticket_text: td.clone() });
+    let conv_d = conv_of_ticket(&td);
+    wait_until("A learns the contact B made", || a.hub.read(|s| s.can_send(conv_d))).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_contact_is_not_pushed_to_a_device_the_person_chose_not_to_share_contacts_with() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-noshare-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    let c = start_node(&tmp.join("c")).await;
+    link_devices(&a, &b, false).await;
+
+    let tc = ticket_of(&c);
+    a.hub.dispatch(AppCommand::PairWithTicket { ticket_text: tc.clone() });
+    let conv_c = conv_of_ticket(&tc);
+    wait_until("A has the contact", || a.hub.read(|s| s.can_send(conv_c))).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!b.hub.read(|s| s.can_send(conv_c)), "B was told a contact it was not meant to get");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_removed_device_is_told_directly_leaves_the_account_and_the_remover_stops_retrying() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-revoke-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    link_devices(&a, &b, false).await;
+    let b_data = b.core.data_dir.clone();
+    assert!(b_data.join("joined_account.bin").exists());
+
+    a.hub.dispatch(AppCommand::LinkRevoke { device: device_of(&b) });
+    wait_until("B has left the account", || !b_data.join("joined_account.bin").exists()).await;
+    wait_until("B is told", || {
+        notice_of(&b).is_some_and(|(_, t)| t.contains("removed from the account"))
+    })
+    .await;
+    assert_eq!(b.hub.read(|s| s.devices.all().len()), 1, "B lists only itself now");
+    wait_until("A stops retrying once B confirms", || {
+        crate::link_flow::tombstone_count(&a.core.data_dir) == 0
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_removal_that_could_not_be_delivered_at_first_is_delivered_on_retry() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-retry-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    link_devices(&a, &b, false).await;
+    let b_data = b.core.data_dir.clone();
+
+    // The notice is on file (the first attempt never landed), B still thinks it is a member.
+    crate::link_flow::add_tombstone(&a.core.data_dir, device_of(&b), ticket_of(&b), 10_000_000_000_000);
+    assert!(b_data.join("joined_account.bin").exists());
+
+    a.core.deliver_tombstones().await; // what the periodic tick / start-up does
+    wait_until("B leaves on the retry", || !b_data.join("joined_account.bin").exists()).await;
+    wait_until("the retry is confirmed and stops", || {
+        crate::link_flow::tombstone_count(&a.core.data_dir) == 0
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_forged_removal_from_anyone_but_the_approver_is_ignored_and_stale_notices_expire() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-forged-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    let c = start_node(&tmp.join("c")).await; // a stranger
+    link_devices(&a, &b, false).await;
+    let b_data = b.core.data_dir.clone();
+
+    // C tells B "you were removed". B must not obey: only its approver can say that.
+    let b_addr = siar_messaging::PeerTicket::decode(&ticket_of(&b)).unwrap().endpoint_addr;
+    c.core
+        .service
+        .send_wire(
+            b_addr,
+            &siar_protocol::WireMessage::Link(siar_protocol::link::LinkMessage::DeviceRemoved {
+                device_id: device_of(&b),
+            }),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(b_data.join("joined_account.bin").exists(), "B left on a stranger's say-so");
+    assert_eq!(b.hub.read(|s| s.devices.all().len()), 2);
+
+    // A notice older than the retention period is dropped, not retried forever.
+    crate::link_flow::add_tombstone(&a.core.data_dir, siar_domain::DeviceId::new(), ticket_of(&c), 1);
+    assert_eq!(crate::link_flow::tombstone_count(&a.core.data_dir), 1);
+    a.core.deliver_tombstones().await;
+    assert_eq!(crate::link_flow::tombstone_count(&a.core.data_dir), 0);
+}
+
 /// What the chat list shows for `conversation` on `node`, if it exists.
 fn preview_of(node: &Node, conversation: siar_domain::ConversationId) -> Option<String> {
     node.hub.read(|s| {

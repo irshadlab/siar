@@ -163,12 +163,12 @@ Full completed detail lives in [`15-qr-nfc-bootstrap-pairing-architecture.md`](f
 
 - **Primary Device Custody**: Only the device that created the account holds `root.key` and can approve new devices. Joined devices cannot approve further devices without implementing root key sharing or threshold custody.
 - **Identity Adoption**: Joining replaces the account ID on disk, but the running daemon core retains its initial ID until restarted (notified via global UI banner).
-- **Silent Waiting on Error**: An invalid or expired link code currently causes the joining client to wait silently without displaying an instant rejection alert.
+- ~~**Silent Waiting on Error**~~ — **Resolved.** A refused request (wrong/expired code or declined) shows an actionable warning on the joining device at once without revealing which, so a guesser learns nothing. A request nobody answers ends with one "No answer" notice when the 10-minute window lapses (checked by the 5 s link-state tick). A request that cannot even be sent clears its wait. Tests: `a_wrong_link_code_is_rejected_on_the_joining_device_right_away`, `an_unanswered_join_request_ends_with_one_message_not_silence`.
 - **Multi-Device Sync Gaps**:
   - **Group MLS**: 1:1 text and file transfers fan out to linked devices, but MLS groups do not yet add sibling devices automatically.
   - **History Sync / Catch-Up**: New devices do not receive historic conversations from sibling devices.
-  - **Dynamic Contact Pushing**: Contacts added *after* initial device linking are not automatically announced to sibling devices.
-  - **Revocation Delivery**: Direct tombstone delivery to the revoked device itself is not guaranteed if offline.
+  - ~~**Dynamic Contact Pushing**~~ — **Resolved.** `LinkMessage::ContactAdded` (appended; wire index 6) pushes a contact made after linking to the account's other devices, both directions. The approver pushes only to devices the person chose to share contacts with (kept in `link_sync.bin`), a joined device pushes to its approver, and the approver relays; a receiver accepts only from a linked sibling, never adds itself or a sibling as a contact, and stops relaying once a contact is already known. Contact *removal* is not synced yet.
+  - ~~**Revocation Delivery**~~ — **Resolved.** The removed device is now told directly (previously only its contacts were). The notice is persisted in `link_sync.bin`, retried at start-up and every 60 s, confirmed by `LinkMessage::RevocationAck` (wire index 7) and dropped after 30 days. The removed device obeys only the approver it knows, then deletes its membership files and asks for a restart to continue as a fresh account. A device that never reconnects keeps its old membership until it does.
   - **Per-Device Delivery Status**: UI displays conversation delivery status, not per-device delivery breakdowns.
 
 ---

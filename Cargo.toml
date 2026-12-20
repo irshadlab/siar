@@ -60,6 +60,8 @@ members = [
     # xtask/src/android.rs's CRATES list.
     "crates/siar-media-av1",
     "crates/siar-media-audio",
+    # Desktop-only like the two above (V4L2); never add to xtask/src/android.rs's CRATES list.
+    "crates/siar-media-camera",
     "crates/siar-media-android",
     "crates/siar-media-image",
     "crates/siar-calls",
@@ -132,6 +134,7 @@ siar-ui-state = { path = "crates/siar-ui-state" }
 siar-ui-slint = { path = "crates/siar-ui-slint" }
 siar-backup = { path = "crates/siar-backup" }
 siar-media-core = { path = "crates/siar-media-core" }
+siar-media-camera = { path = "crates/siar-media-camera" }
 siar-voice-message = { path = "crates/siar-voice-message" }
 siar-media-hw = { path = "crates/siar-media-hw" }
 siar-media-vaapi = { path = "crates/siar-media-vaapi" }
@@ -241,6 +244,9 @@ strip = true
 
 [patch.crates-io]
 zkryptium = { path = "patches/zkryptium" }
+# cros-libva 0.0.13 still fails to compile against libva >= 1.23 headers (E0063, VP9 encode
+# picture params); see patches/cros-libva/SIAR-PATCH.md.
+cros-libva = { path = "patches/cros-libva" }
 
 # AV1 video tests: rav1e is generic so its hot code compiles in siar-media-av1.
 # Optimising both keeps the video-call test suite fast in dev builds.

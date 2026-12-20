@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/irshadlab/siar"><img src="https://img.shields.io/badge/GitHub-irshadlab%2Fsiar-181717?style=flat-square&logo=github" alt="GitHub Repository"/></a>
   <a href="https://siar.irshadlab.org/"><img src="https://img.shields.io/badge/Official%20Site-siar.irshadlab.org-00f2fe?style=flat-square" alt="Official Website"/></a>
-  <a href="wiki/Home.md"><img src="https://img.shields.io/badge/Wiki-50%20Chapters-8b5cf6?style=flat-square" alt="Technical Wiki"/></a>
+  <a href="docs/README.md"><img src="https://img.shields.io/badge/Docs-Architecture%20%26%20Guides-8b5cf6?style=flat-square" alt="Documentation"/></a>
   <a href="https://siar.irshadlab.org/guide.html"><img src="https://img.shields.io/badge/User%20Manual-Guide%20%26%20Ops-34d399?style=flat-square" alt="User Manual"/></a>
   <a href="https://siar.irshadlab.org/sys-arch/"><img src="https://img.shields.io/badge/Architecture-mdBook%20Portal-a78bfa?style=flat-square" alt="Architecture Specs"/></a>
   <a href="https://siar.irshadlab.org/docs.html"><img src="https://img.shields.io/badge/Developer-C--ABI%20%26%20APIs-38bdf8?style=flat-square" alt="Developer Hub"/></a>
@@ -21,8 +21,8 @@
 > * **Personal Attempt & Developer Preview:** **SIAR is my attempt to develop an offline-first, zero-infrastructure communication and autonomous routing platform that works without central servers or internet backhaul—and through continuous hard work on its progress, it is now ready for developer preview.** Currently, I (Irshad Ali) am the only one working on SIAR as an open-source initiative under Irshad Lab.
 > * **Active Core Capabilities:** SIAR provides multi-transport peer-to-peer messaging (`iroh` QUIC ALPN `messenger/msg/1`), delay-tolerant store-carry-forward routing (DTN), multi-device cryptographic identity synchronization (`siar-identity-multidevice`), and headless daemon runtimes (`siar-daemon`). Core components, CLI (`siar`), and desktop clients are being tested and refined in developer test environments.
 > * **Developer Preview Available:** SIAR developer preview packages and binaries (`siar`, `siar-daemon`, `siar-desktop`) are available for testing and evaluation across Linux, Windows, and embedded targets. The desktop GUI (`apps/desktop` with Slint) and Android client (`apps/android`) are in active development.
-> * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (77 specifications across 120k+ lines), wiki documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
-> * **Cryptographic Audit Notice:** Because SIAR is designed for post-infrastructure and disaster-recovery environments, **independent third-party security audits and formal verifications are actively sought** before advising deployment in life-critical or high-threat threat models.
+> * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (`sys-arch/` and `ui-ux/`, 77 specification documents in-tree), documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
+> * **Cryptographic Audit Notice:** Because SIAR is designed for post-infrastructure and disaster-recovery environments, **independent third-party security audits and formal verifications are actively sought** before advising deployment in life-critical or high-threat models.
 
 > 🏛️ **Organization Stewardship & Personal Initiative:**
 > **SIAR** is an open-source systems initiative developed and stewarded under **[Irshad Lab](https://irshadlab.org)** ([`@irshadlab`](https://github.com/irshadlab)) by Irshad Ali — focused on local-first computing, resilient peer-to-peer networking, and sovereign systems engineering.
@@ -32,7 +32,7 @@
 > **Official Showcase, Package Center & Live Architecture Documentation:**
 > - 🌐 **[Official Product Presentation](https://siar.irshadlab.org/)**
 > - 🖼️ **[Desktop UI Reference Gallery](docs/screenshots/README.md)** — Dark/Light themes, Contact Verification, MLS Groups & Settings
-> - 📚 **[Comprehensive Technical Wiki (50 Chapters)](wiki/Home.md)** — System Stack, Multi-Device Trust, Routing, DTN, Security Center, Calls, Testing & Operations
+> - 📚 **[Documentation Hub (`docs/`)](docs/README.md)** — Architecture Decision Records, Implementation Logs & Multi-Device Contacts
 > - 📘 **[End-to-End User & Operations Manual](https://siar.irshadlab.org/guide.html)** — Zero-Knowledge Setup, QR/NFC Pairing, Vault Export/Import & Anti-Forensics
 > - 📑 **[System Architecture & Protocol Specs (mdBook)](https://siar.irshadlab.org/sys-arch/)** — 33+ numbered core specs + 27 UI/UX specs
 > - 🔬 **[Interactive WASM Mesh Simulator Lab](https://siar.irshadlab.org/simulator.html)**
@@ -54,7 +54,7 @@
 - [Daemon-Centric Runtime & State Synchronization](#daemon-centric-runtime--state-synchronization)
 - [Protocol Extensions & WASM](#protocol-extensions--wasm)
 - [Anonymity Transport Plane & Relay Mailboxes](#anonymity-transport-plane--relay-mailboxes)
-- [Workspace Crate Map (50 Domain Crates & 6 Applications)](#workspace-crate-map-50-domain-crates--6-applications)
+- [Workspace Crate Map (65 Domain Crates & 6 Applications)](#workspace-crate-map-65-domain-crates--6-applications)
 - [Deployment Modes](#deployment-modes)
 - [SIAR vs P2P Networks & Traditional Messengers](#siar-vs-p2p-networks--traditional-messengers)
 - [Honest Transparency: Active Development, Known Limits & Where SIAR Fails / Is NOT Suitable](#honest-transparency-active-development-known-limits--where-siar-fails--is-not-suitable)
@@ -126,8 +126,8 @@ These rules appear directly in the sys-arch specifications and govern every crat
 ## Specification Governance: sys-arch for Core, ui-ux for UI
 
 All engineering and implementation in SIAR strictly follows a dual-specification authority model:
-- 📐 **Core Engine, Protocols & Daemons**: Governed by **[`sys-arch/`](sys-arch/)** (176 specifications).
-- 🎨 **Frontends, UI/UX & State Machines**: Governed by **[`ui-ux/`](ui-ux/)** (27 specifications).
+- 📐 **Core Engine, Protocols & Daemons**: Governed by **[`sys-arch/`](sys-arch/)** (50 specification documents in-tree).
+- 🎨 **Frontends, UI/UX & State Machines**: Governed by **[`ui-ux/`](ui-ux/)** (27 specification documents in-tree).
 - 🔒 **Core Invariant**: The daemon owns all durable state; UI is strictly a decoupled client of runtime and never owns transport or crypto state.
 
 <details>
@@ -139,14 +139,14 @@ All engineering and implementation in SIAR strictly follows a dual-specification
 ├────────────────────────────────────────────────────┬─────────────────────────────────────────────────────┤
 │ 📐 Core Engine, Protocols & Daemons: sys-arch/     │ 🎨 Frontends, UI/UX & State Machines: ui-ux/        │
 ├────────────────────────────────────────────────────┼─────────────────────────────────────────────────────┤
-│ • Authority Corpus: sys-arch/ (176 Specifications) │ • Authority Corpus: ui-ux/ (27 Specifications)      │
+│ • Authority Corpus: sys-arch/ (50 Specs in-tree)   │ • Authority Corpus: ui-ux/ (27 Specifications)      │
 │   - Parts 01–33: Core Mesh, Local-First Engine,    │   - ui-ux-01..03: App Shells & Platform Navigation  │
 │     DTN, Multi-Transport, Security & Codecs        │   - ui-ux-04..06: Timelines, Composer & Attachments │
-│   - Parts 34–150: Anonymous Mixnet, Private        │   - ui-ux-07..10: Realtime Calls, Groups & Files    │
+│   - Parts 34+: Anonymous Mixnet, Private           │   - ui-ux-07..10: Realtime Calls, Groups & Files    │
 │     Mailboxes, Cloud Ecosystem & Resilient Ops     │   - ui-ux-11..17: Security Center, SOS & Pairing    │
 │                                                    │   - ui-ux-18..27: Tokens, Motion, A11y & Gates      │
 │ • Target Codebases:                                │ • Target Codebases:                                 │
-│   - Pure-Rust domain crates: crates/siar-* (41)    │   - apps/desktop (Slint 1.16 Native Desktop GUI)     │
+│   - Pure-Rust domain crates: crates/siar-* (65)    │   - apps/desktop (Slint 1.16 Native Desktop GUI)     │
 │   - apps/emergency-node (Headless Solar Daemon)    │   - apps/android (Jetpack Compose + JNI UI layer)   │
 │   - apps/cli (Interactive Terminal & Diagnostics)  │   - crates/siar-ui-state / siar-ui-slint            │
 │ • Core Invariants:                                 │ • UI Invariants:                                    │
@@ -330,7 +330,7 @@ Internet / LAN / BLE / Relay / DTN
 
 Required security properties:
 - **1:1 Pairwise OpenMLS with Post-Quantum Protection**: 1:1 direct sessions leverage two-member OpenMLS groups with hybrid post-quantum ciphersuite (`MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44`), alternating commit turns for DTN tolerance, and out-of-order epoch reassembly.
-- **Group Security & Roster Sync**: OpenMLS group state persists locally in SQLite (`GroupService::new_persistent`). `WelcomeBundle` v2 distributes member transport addresses across joins, and `CommitBundle` applies atomic roster updates.
+- **Group Security & Roster Sync**: OpenMLS group state persists locally via `siar-storage` (`GroupService::new_persistent`). `WelcomeBundle` v2 distributes member transport addresses across joins, and `CommitBundle` applies atomic roster updates.
 - **Ingress Abuse Gate (`siar-abuse::Gate`)**: Protects the core receive loop (`siar-messaging::IngressGuard`) and headless relays (`apps/emergency-node`). Enforces a strict pipeline: cheap structural check → frame length → version check → blocklist filter → rate limiter → duplicate check → cryptographic authorization. Strangers cannot force expensive cryptographic decryptions or memory allocations.
 - **End-to-end confidentiality & forward secrecy**: Ciphertext is unreadable by relays, carriers, or infrastructure operators; compromise of today's keys does not expose past messages.
 - **Metadata minimization**: Routing decisions carry no content; `RouteMetricEvent` has no peer-identity or IP fields by construction.
@@ -374,7 +374,7 @@ The DTN subsystem persists payloads locally, carries them across time, and forwa
 
 ## Realtime Calls & Media
 
-*Specification: [`sys-arch/29`](sys-arch/29-realtime-calls-media-session-protocol-architecture.md) · Crates: [`siar-calls`](crates/siar-calls), [`siar-media-android`](crates/siar-media-android), [`siar-media-audio`](crates/siar-media-audio), [`siar-media-av1`](crates/siar-media-av1)*
+*Specification: [`sys-arch/29`](sys-arch/29-realtime-calls-media-session-protocol-architecture.md) · Crates: [`siar-call-*`](crates/siar-call-core), [`siar-calls`](crates/siar-calls), [`siar-media-*`](crates/siar-media-core), [`siar-voice-message`](crates/siar-voice-message)*
 
 Calls in SIAR are **logical secure sessions** decoupled from physical network paths. Under the hood, audio/video sessions seamlessly hand off across transports (e.g., Wi-Fi Direct to Internet QUIC) without dropping the call.
 
@@ -382,21 +382,33 @@ Calls in SIAR are **logical secure sessions** decoupled from physical network pa
 <summary><strong>Expand Call Controller Architecture & Codec Pipelines</strong></summary>
 
 ```
-Call Controller
-    ├── Signaling   (ringing / accept / reject / busy / timeout)
-    ├── Security    (session authentication bound to E2EE identity)
-    └── Policy      (codec selection, bitrate, hold/resume, path handoff)
-         ├── siar-media-android  (Android MediaCodec zero-copy hardware surfaces)
-         ├── siar-media-av1      (desktop dav1d AV1 software decoder)
-         └── siar-media-audio    (Opus + AEC / NS / AGC DSP pipeline)
+siar-call-runtime (async driver loop, CallHandle, DesktopDevices)
+    ├── siar-call-coordinator (sans-I/O bridge between controller & queues)
+    │     ├── siar-call-core       (deterministic, I/O-free state machine)
+    │     ├── siar-call-security   (signed ephemeral-DH handshake, per-stream keys, history)
+    │     ├── siar-call-protocol   (call/1 bounded wire framing)
+    │     └── siar-call-adapters   (TrustedAccountStore directory adapters)
+    ├── siar-call-io          (QUIC ALPN call/1 CallLink / IrohCallLink)
+    ├── siar-call-platform    (OS incoming-call UI, audio session & lifetime bridge)
+    └── Media & Codec Stack
+          ├── siar-media-camera         (desktop V4L2 mmap, MJPEG -> I420 capture)
+          ├── siar-media-audio          (Opus + AEC / NS / AGC DSP pipeline)
+          ├── siar-media-av1            (desktop dav1d AV1 decoder / rav1e encoder)
+          ├── siar-media-hw / -platform (hardware-first CodecBackend registry)
+          ├── siar-media-vaapi          (Linux VA-API via patched cros-libva 0.0.13)
+          ├── siar-media-android        (Android MediaCodec zero-copy hardware surfaces)
+          └── siar-voice-message        (SVM1 container; codec-free for daemon validation)
 ```
 
 The call architecture supports:
-- **P2P signaling** without a signaling server — session control messages travel over the same Iroh/mesh transport as regular messages
+- **P2P signaling** without a signaling server — session control messages travel over the same Iroh/mesh transport as regular messages (`ALPN call/1`)
+- **Deterministic sans-I/O core** — `siar-call-core` and `siar-call-coordinator` own no sockets, cameras, or threads, enabling virtual-clock testing under simulated networks
 - **Multipath resilience** — the session survives a path change; the routing engine's `RouteChangeEvent::NewPath` triggers codec renegotiation, not call termination
+- **Hardware-first codec registry** — `siar-media-platform` tries OS-native hardware codecs first (`siar-media-vaapi` on Linux; `siar-media-videotoolbox` and `siar-media-mediafoundation` are scaffolded shells for macOS/Windows), with software AV1 (`siar-media-av1`) registered alongside
+- **Desktop camera capture** — `siar-media-camera` captures Linux V4L2 frames (MJPEG decoded directly to Y/Cb/Cr planes via `zune-jpeg`, resized via `fast_image_resize`) and hands back the newest frame as I420 at the encoder's exact size and rate
 - **Hardware zero-copy surfaces** on Android — `MediaCodec` decodes directly into `SurfaceTexture` without intermediate copy
 - **Pure-Rust DSP on desktop** — Opus encode/decode, acoustic echo cancellation (AEC), noise suppression (NS), automatic gain control (AGC)
-- **Crash-safe call history** — call records are written to durable storage before the session is confirmed torn down
+- **Crash-safe call history** — encrypted-at-rest call records are written to durable storage before the session is confirmed torn down
 
 </details>
 
@@ -499,9 +511,9 @@ SIAR's physical and direct transports optimize for reachability, latency, bandwi
 
 ---
 
-## Workspace Crate Map (50 Domain Crates & 6 Applications)
+## Workspace Crate Map (65 Domain Crates & 6 Applications)
 
-SIAR is structured as a modular Rust cargo workspace comprising **50 domain/infrastructure crates**, **6 standalone application targets**, 2 Android JNI runtime bridges, repo automation (`xtask`), and fuzz testing harnesses:
+SIAR is structured as a modular Rust cargo workspace comprising **65 domain/infrastructure crates**, **6 standalone application targets**, 2 Android JNI runtime bridges, repo automation (`xtask`), and fuzz testing harnesses:
 
 <details>
 <summary><strong>Expand Complete Workspace Crate Tree & Domain Directory Map</strong></summary>
@@ -570,13 +582,29 @@ siar/
 │   │   ├── siar-ui-state/                # Framework-agnostic UI state machines & Security Center
 │   │   ├── siar-ui-sync/                 # Domain snapshot+delta sync across IPC (daemon <-> UI client)
 │   │   └── siar-ui-slint/                # Slint 1.16 UI component library, semantic Theme tokens & shell
-│   ├── [Realtime Media, Voice/Video & Hardware Codecs]
+│   ├── [Realtime Media, Voice & Hardware Codecs]
 │   │   ├── siar-media-core/              # Media traits, raw video/audio buffers, sample clocks
 │   │   ├── siar-media-audio/             # Pure-Rust lock-free audio DSP (Opus, AEC, NS, AGC, <10ms latency)
-│   │   ├── siar-media-av1/               # Desktop dav1d AV1 video decoder with lookahead decoding
+│   │   ├── siar-media-av1/               # Desktop dav1d AV1 decoder / rav1e encoder (frame-delay fixed)
+│   │   ├── siar-media-camera/            # Desktop V4L2 mmap capture (MJPEG -> I420, zune-jpeg, desktop-only)
+│   │   ├── siar-media-hw/                # Platform-neutral hardware video codec abstraction (CodecBackend)
+│   │   ├── siar-media-vaapi/             # Linux VA-API backend (cros-libva 0.0.13 patched for libva >= 1.23)
+│   │   ├── siar-media-videotoolbox/      # macOS VideoToolbox hardware codec backend (shell only)
+│   │   ├── siar-media-mediafoundation/   # Windows Media Foundation hardware codec backend (shell only)
+│   │   ├── siar-media-platform/          # OS codec registry selector (hardware-first)
 │   │   ├── siar-media-android/           # Android MediaCodec hardware surface zero-copy pipeline
 │   │   ├── siar-media-image/             # Image processing, format transcoding & responsive thumbnails
-│   │   └── siar-calls/                   # Realtime P2P media call session protocols & signaling
+│   │   └── siar-voice-message/           # SVM1 voice-message container (Part 26; codec-free, daemon-safe)
+│   ├── [Realtime P2P Calls (Part 29)]
+│   │   ├── siar-calls/                   # High-level realtime P2P media call session integration
+│   │   ├── siar-call-protocol/           # call/1 wire framing with bounded decoding for untrusted peers
+│   │   ├── siar-call-core/               # Deterministic, sans-I/O call state machine & controller
+│   │   ├── siar-call-security/           # Signed ephemeral-DH handshake, per-stream keys & call history
+│   │   ├── siar-call-adapters/           # TrustedAccountStore directory adapters for call authorization
+│   │   ├── siar-call-coordinator/        # Sans-I/O coordinator bridging controller, media & network queues
+│   │   ├── siar-call-io/                 # Network edge (CallLink / IrohCallLink over QUIC ALPN call/1)
+│   │   ├── siar-call-runtime/            # Async desktop call runtime loop (DesktopDevices + CallHandle)
+│   │   └── siar-call-platform/           # OS call UI, audio session & process-lifetime bridge
 │   └── [Simulation & Test Harness]
 │       └── siar-testkit/                 # In-memory virtual radio mesh simulator & link impairments
 ├── xtask/                                # Pure-Rust repository automation (CI, smokes, e2e, musl)
@@ -714,7 +742,7 @@ SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMA
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                              SIAR IMPLEMENTATION MATURITY OVERVIEW                               │
-│                              (as of November 2026 · rustc 1.91 verified)                         │
+│                              (as of December 2026 · rustc 1.91 verified)                         │
 ├───────────────────────────────┬──────────────────────────────┬──────────────────────────────────┤
 │ Architectural Layer           │ Spec Coverage                │ Verified State                   │
 ├───────────────────────────────┼──────────────────────────────┼──────────────────────────────────┤
@@ -732,10 +760,10 @@ SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMA
 │  05 · siar-blob-manifest      │ 🟡 Round 27 Complete         │ BLAKE3 Merkle DAG, siar-files    │
 │       & siar-files            │   693 tests, 0 warnings      │ chunked AEAD v2, stream-to-many, │
 │                               │                              │ QUIC files/1, pull-by-reference  │
-│  06 · siar-dtn-bundle         │ 🟡 ~83/192 (~43%)            │ Spray-and-Wait, bundle framing,  │
-│                               │   119 tests, Round 5         │ store-carry-forward forwarding   │
-│  07 · siar-capability         │ 🟡 ~113/164 (~69%)           │ 2-phase capability negotiation,  │
-│                               │   122 tests, Round N+3       │ hierarchical negotiation, UI     │
+│  06 · siar-dtn-bundle         │ 🟡 ~105/192 (~55%)           │ Spray-and-Wait, encounter session,│
+│                               │   119 tests, storage/power   │ power/storage gates, recover_log │
+│  07 · siar-capability         │ 🟡 ~131/164 (~80%)           │ 2-phase capability negotiation,  │
+│                               │   122 tests, DoD 16/20       │ matrix/golden/downgrade tests    │
 │  08 · siar-resource-limits    │ ✅ ~192/193 — SPEC COMPLETE  │ Token-bucket backpressure, DoD   │
 │                               │   434 tests, 0 warnings      │ passed, ResourceRuntime facade   │
 │  09 · siar-crash-recovery     │ ✅ 186/186 — SPEC COMPLETE   │ WAL recovery, isolation, DoD     │
@@ -814,8 +842,8 @@ Phase 2B (Future Long-Term): Unified Single Binary (siar-daemon embeds crates/si
 * **Target Audience:** Developers, sysadmins, homelab operators, server nodes, and headless Kubernetes clusters.
 * **Core Priorities:**
   - **Deterministic Multi-Device Identity Consensus:** Fully operational pairwise device linking, revocation, and certificate verification via [`crates/siar-identity-multidevice`](crates/siar-identity-multidevice).
-  - **Daemon & IPC Stability:** Robust Unix domain socket / Windows named pipe protocol ([`crates/siar-daemon`](crates/siar-daemon)), enabling headless background operation and automation via the CLI ([`crates/siar-cli`](crates/siar-cli)).
-  - **Crash Resilience & Memory Bounding:** Complete integration of [`crates/siar-crash-recovery`](crates/siar-crash-recovery) and [`crates/siar-resource-limits`](crates/siar-resource-limits) so that abrupt power loss, crashes, or OOM events never corrupt the SQLite state or OpenMLS group ratchets.
+  - **Daemon & IPC Stability:** Robust Unix domain socket / Windows named pipe protocol ([`apps/daemon`](apps/daemon)), enabling headless background operation and automation via the CLI ([`apps/cli`](apps/cli)).
+  - **Crash Resilience & Memory Bounding:** Complete integration of [`crates/siar-crash-recovery`](crates/siar-crash-recovery) and [`crates/siar-resource-limits`](crates/siar-resource-limits) so that abrupt power loss, crashes, or OOM events never corrupt the Stoolap state or OpenMLS group ratchets.
   - **Direct P2P & Relay Baseline:** Verified Iroh QUIC encrypted communication across variable network environments before introducing synthetic routing delays.
 * **Exit Gate:** All core messaging, storage outbox, and identity state machines run without data loss or deadlock under automated fault injection and sustained restart cycles.
 
@@ -923,7 +951,7 @@ curl --proto '=https' --tlsv1.2 -sSfL \
   https://raw.githubusercontent.com/irshadlab/siar/develop/scripts/install-nix.sh | bash
 ```
 
-> See the full [Nix Installation & Configuration Guide](docs/nix-installation-guide.md) for distro-specific options, diagnostics (`--doctor`), and uninstallation (`--uninstall`).
+> Run `./install-nix.sh --help` for distro-specific options, diagnostics (`--doctor`), and uninstallation (`--uninstall`).
 
 Once installed, the hermetic Nix Flake ([`flake.nix`](flake.nix), [`shell.nix`](shell.nix)) provides Rust 1.91, GTK3, WebKit2GTK, ALSA, OpenSSL, CMake, libxdo, and Darwin SDK frameworks automatically:
 
@@ -1034,6 +1062,16 @@ cargo xtask e2e-audit
 # Test live quiesced backup and staged disaster restore
 cargo xtask e2e-backup
 
+# Check musl build prerequisites & verify static ELF linkage
+cargo xtask check-musl
+cargo xtask check-static target/x86_64-unknown-linux-musl/release/siar-daemon
+
+# Regenerate / check MLS persistent storage delegate drift
+cargo xtask gen-mls-storage --check
+
+# Cross-compile Android JNI libraries via cargo-ndk (dry run supported)
+cargo xtask android-native --dry-run
+
 # Build statically linked musl headless binaries (siar-daemon, emergency-node, siar)
 cargo xtask build-musl
 ```
@@ -1141,7 +1179,7 @@ Features:
 - **Encrypted Account Backups** (`crates/siar-backup`) — Argon2id + XChaCha20-Poly1305 with AAD header validation and single-instance lock protection (`siar.lock`).
 - **Persistent Conversation History & Read Marks** — 1:1 messages survive restarts with scroll-anchored pagination; unread marks strictly track incoming sequences.
 - **Contact Security & SAS Verification** (`ui-ux-15`) — 60-digit numeric safety numbers computed from `siar-identity-multidevice`; persistent `device=<key>` pinning; key-change alerts.
-- **MLS Group Chat, Roster Sync & Seamless Invites** (`ui-ux-09`) — Multi-member MLS group states persist in SQLite; one-step invites via `WelcomeBundle` v2 and atomic `CommitBundle` sync.
+- **MLS Group Chat, Roster Sync & Seamless Invites** (`ui-ux-09`) — Multi-member MLS group states persist in `siar-storage` (Stoolap); one-step invites via `WelcomeBundle` v2 and atomic `CommitBundle` sync.
 
 ### 3. Headless Core Daemon (`siar-daemon`)
 
@@ -1280,33 +1318,22 @@ The codebase incorporates seeded deterministic mutation tests running under `car
 - Monotonic audit log tamper detection (exhaustive single-byte flips, insertions, and deletions).
 - Configuration parser fuzzing (15,000 inputs: re-validates, never accepts invalid admin configurations).
 
-Coverage-guided fuzzing targets:
+Coverage-guided fuzzing targets (in `fuzz/fuzz_targets/`):
 ```bash
 cargo install cargo-fuzz
 
-# Fuzz wire frame decoder
-cargo fuzz run decode_frame
-
-# Fuzz blob frame decoder
+# Available fuzz targets
+cargo fuzz run capability_decode
 cargo fuzz run decode_blob_frame
+cargo fuzz run decode_frame
+cargo fuzz run dtn_wire
+cargo fuzz run ipc_frame
 ```
 
 ### Nix Automated Checks
 
 ```bash
 nix flake check
-```
-
-### Fuzzing
-
-```bash
-cargo install cargo-fuzz
-
-# Fuzz wire frame decoder
-cargo fuzz run decode_frame
-
-# Fuzz blob frame decoder
-cargo fuzz run decode_blob_frame
 ```
 
 ### Distributed Verification Infrastructure: Kiri, Kubernetes & Podman
@@ -1382,7 +1409,7 @@ graph TD
 #### Forensic Identity & Storage Table
 
 | Pod / Container | User | Device | Canonical Account ID | Physical Device ID | Stoolap Volumes | WAL Log Size |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `siar-alice-phone-siar-cli` | Alice | Phone | `2814c4c7-782f-4379-80f7-8305847e3413` | `49e1c2c7-6ec8-4cfe-b453-1ba36bfadb05` | 7,824 B | 4,367 B |
 | `siar-alice-laptop-siar-cli` | Alice | Laptop | `2814c4c7-782f-4379-80f7-8305847e3413` | `b86389f7-6de6-4a44-832f-79f6739e4db8` | 3,428 B | 4,367 B |
 | `siar-bob-desktop-siar-cli` | Bob | Desktop | `a1b3248c-bc4d-4980-9bf8-dc91c47c710a` | `ac4a066b-2e0e-470f-9731-607fb98a8ae2` | 1,926 B | 4,367 B |
@@ -1604,7 +1631,7 @@ SIAR stands on the shoulders of giants. We express our deepest gratitude and app
 | **BLAKE3** (`blake3`) | **Jack O'Connor et al.** | Cryptographic tree hashing, key derivation, and content-addressed blobs | [blake3.io](https://blake3.io) | [GitHub](https://github.com/BLAKE3-team/BLAKE3) |
 | **Serde** (`serde`) | **Erick Tryzelaar & David Tolnay** | Zero-copy serialization & deserialization framework | [serde.rs](https://serde.rs) | [GitHub](https://github.com/serde-rs/serde) |
 | **Stoolap** (`stoolap`) | **Stoolap** | Serverless, pure-Rust transactional embedded SQL storage engine | [crates.io/stoolap](https://crates.io/crates/stoolap) | [GitHub](https://github.com/stoolap/stoolap) |
-| **Anyhow & Thiserror** | **David Tolnay** | Ergonomic, composable domain error handling across all 50 crates | [github.com/dtolnay](https://github.com/dtolnay) | [GitHub](https://github.com/dtolnay/anyhow) |
+| **Anyhow & Thiserror** | **David Tolnay** | Ergonomic, composable domain error handling across all 65 crates | [github.com/dtolnay](https://github.com/dtolnay) | [GitHub](https://github.com/dtolnay/anyhow) |
 
 <details>
 <summary><strong>Expand All Supporting, Utility & Specialized Crates</strong></summary>

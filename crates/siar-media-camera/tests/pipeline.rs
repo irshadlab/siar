@@ -229,6 +229,7 @@ struct Fake {
     next: u8,
     limit: usize,
     fail: bool,
+    stalls: usize,
     alive: Arc<AtomicUsize>,
     produced: Arc<AtomicUsize>,
 }
@@ -244,6 +245,11 @@ impl FrameSource for Fake {
     fn read(&mut self, sink: &mut dyn FnMut(&[u8])) -> Result<bool, CameraError> {
         if self.fail {
             return Err(CameraError::Io(std::io::Error::other("unplugged")));
+        }
+        if self.stalls > 0 {
+            self.stalls -= 1;
+            std::thread::sleep(Duration::from_millis(5));
+            return Ok(false); // a read timeout: not an error
         }
         if self.produced.load(Ordering::SeqCst) >= self.limit {
             std::thread::sleep(Duration::from_millis(5));
@@ -261,6 +267,12 @@ impl FrameSource for Fake {
     }
 }
 
+fn fake_stalling(stalls: usize) -> (Box<Fake>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+    let (mut f, a, p) = fake(1, false);
+    f.stalls = stalls;
+    (f, a, p)
+}
+
 fn fake(limit: usize, fail: bool) -> (Box<Fake>, Arc<AtomicUsize>, Arc<AtomicUsize>) {
     let alive = Arc::new(AtomicUsize::new(1));
     let produced = Arc::new(AtomicUsize::new(0));
@@ -269,6 +281,7 @@ fn fake(limit: usize, fail: bool) -> (Box<Fake>, Arc<AtomicUsize>, Arc<AtomicUsi
         next: 1,
         limit,
         fail,
+        stalls: 0,
         alive: alive.clone(),
         produced: produced.clone(),
     };
@@ -304,6 +317,16 @@ fn dropping_the_camera_stops_the_thread_and_releases_the_device() {
     assert_eq!(alive.load(Ordering::SeqCst), 1);
     drop(cam);
     assert_eq!(alive.load(Ordering::SeqCst), 0, "device must be closed by the time drop returns");
+}
+
+#[test]
+fn read_timeouts_during_warm_up_never_end_capture() {
+    // Regression for the hardware bug: a camera that is silent for many reads (warm-up) must keep
+    // being polled and then deliver, not be treated as failed.
+    let (src, _alive, _p) = fake_stalling(40);
+    let cam = Camera::start(src, Request { width: 16, height: 16, fps: 60 });
+    assert!(wait_for(|| cam.take_frame().is_some()), "no frame after the stalls");
+    assert!(!cam.has_failed());
 }
 
 #[test]

@@ -37,6 +37,12 @@ const ROOT_KEY_FILE: &str = "root.key";
 const LINKED_FILE: &str = "linked_devices.bin";
 const JOINED_FILE: &str = "joined_account.bin";
 const ACCOUNT_FILE: &str = "account_id.txt";
+/// Contact-sharing choices and removal notices still to be delivered. A *separate* file on
+/// purpose: `linked_devices.bin` is unversioned postcard, so adding a field there would make an
+/// upgraded device fail to decode it and forget every linked device.
+const SYNC_FILE: &str = "link_sync.bin";
+/// How long a removal notice keeps being retried for a device that never comes back online.
+const TOMBSTONE_TTL_MILLIS: u64 = 30 * 24 * 60 * 60 * 1000;
 /// How long a joining device waits for a person to approve it.
 pub const JOIN_WAIT: Duration = Duration::from_secs(10 * 60);
 
@@ -67,6 +73,51 @@ struct JoinedFile {
     account_id: AccountId,
     root_public_key: [u8; 32],
     certificate: Vec<u8>,
+}
+
+/// A removed device that has not yet confirmed it was told.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Tombstone {
+    device_id: DeviceId,
+    /// Its ticket, kept from the linked-device record (it is no longer listed once removed).
+    ticket: String,
+    created_at_millis: u64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct LinkSyncFile {
+    /// Linked devices this device was told to share its contacts with (the person's choice at
+    /// approval); new contacts are pushed only to these.
+    share: Vec<DeviceId>,
+    tombstones: Vec<Tombstone>,
+}
+
+fn load_sync(dir: &Path) -> LinkSyncFile {
+    std::fs::read(dir.join(SYNC_FILE))
+        .ok()
+        .and_then(|b| postcard::from_bytes::<LinkSyncFile>(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_sync(dir: &Path, file: &LinkSyncFile) -> std::io::Result<()> {
+    let bytes = postcard::to_allocvec(file).expect("plain data always serializes");
+    let tmp = dir.join(format!("{SYNC_FILE}.tmp"));
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(tmp, dir.join(SYNC_FILE))
+}
+
+/// Removal notices still unconfirmed (tests only).
+#[cfg(test)]
+pub(crate) fn tombstone_count(dir: &Path) -> usize {
+    load_sync(dir).tombstones.len()
+}
+
+/// Record a removal notice as if an earlier delivery attempt had failed (tests only).
+#[cfg(test)]
+pub(crate) fn add_tombstone(dir: &Path, device_id: DeviceId, ticket: String, created_at_millis: u64) {
+    let mut sync = load_sync(dir);
+    sync.tombstones.push(Tombstone { device_id, ticket, created_at_millis });
+    save_sync(dir, &sync).unwrap();
 }
 
 // --- storage -------------------------------------------------------------
@@ -248,6 +299,7 @@ impl Core {
     /// Bring the window's picture of linking up to date (cheap; the hub only
     /// notifies when something actually changed).
     pub(crate) fn refresh_link_state(&self) {
+        self.expire_join_wait();
         let now = millis_now();
         let open = self
             .link_offers
@@ -340,6 +392,16 @@ impl Core {
         });
         save_linked(&self.data_dir, &linked)
             .map_err(|e| format!("couldn’t save the device: {e}"))?;
+        if share_contacts {
+            // Remember the choice: contacts added from now on follow the same rule.
+            let mut sync = load_sync(&self.data_dir);
+            if !sync.share.contains(&device) {
+                sync.share.push(device);
+            }
+            if let Err(e) = save_sync(&self.data_dir, &sync) {
+                tracing::warn!(error = %e, "couldn’t remember the contact-sharing choice");
+            }
+        }
         self.refresh_devices();
         let msg = LinkMessage::Approved {
             account_id: self.local_account,
@@ -377,6 +439,11 @@ impl Core {
         root_key_for_offers(&self.data_dir)?; // same rule as approving
         let mut file = load_file(&self.data_dir);
         let before = file.devices.len();
+        let removed_ticket = file
+            .devices
+            .iter()
+            .find(|l| l.device_id == device)
+            .map(|l| l.ticket.clone());
         file.devices.retain(|l| l.device_id != device);
         if file.devices.len() == before {
             return Err("That device is not linked to this account.".into());
@@ -386,10 +453,175 @@ impl Core {
         }
         save_file(&self.data_dir, &file).map_err(|e| format!("couldn’t save the change: {e}"))?;
         self.refresh_devices();
+        {
+            let mut sync = load_sync(&self.data_dir);
+            sync.share.retain(|d| *d != device);
+            if let Some(ticket) = removed_ticket.filter(|t| !t.is_empty()) {
+                if !sync.tombstones.iter().any(|t| t.device_id == device) {
+                    sync.tombstones.push(Tombstone {
+                        device_id: device,
+                        ticket,
+                        created_at_millis: millis_now(),
+                    });
+                }
+            }
+            if let Err(e) = save_sync(&self.data_dir, &sync) {
+                tracing::warn!(error = %e, "couldn’t save the removal notice");
+            }
+        }
         self.announce_removals(&[device]).await;
+        // Tell the removed device itself too. If it is offline this is retried (start-up and a
+        // periodic tick) until it confirms, or the notice expires.
+        self.deliver_tombstones().await;
         self.hub
             .notify(NoticeLevel::Info, "Device removed from your account.");
         Ok(())
+    }
+
+    /// Send every unconfirmed removal notice to the device it is for. Safe to call often: a
+    /// device that already confirmed is no longer listed, and one that is offline just stays
+    /// listed for the next attempt.
+    pub(crate) async fn deliver_tombstones(&self) {
+        let now = millis_now();
+        let mut sync = load_sync(&self.data_dir);
+        let before = sync.tombstones.len();
+        sync.tombstones
+            .retain(|t| now.saturating_sub(t.created_at_millis) < TOMBSTONE_TTL_MILLIS);
+        if sync.tombstones.len() != before {
+            if let Err(e) = save_sync(&self.data_dir, &sync) {
+                tracing::warn!(error = %e, "couldn’t drop expired removal notices");
+            }
+        }
+        for t in &sync.tombstones {
+            let Ok(ticket) = PeerTicket::decode(&t.ticket) else {
+                continue;
+            };
+            let msg = LinkMessage::DeviceRemoved {
+                device_id: t.device_id,
+            };
+            if let Err(e) = self
+                .service
+                .send_wire(ticket.endpoint_addr.clone(), &WireMessage::Link(msg))
+                .await
+            {
+                tracing::debug!(error = %e, "removed device unreachable; will retry");
+            }
+        }
+    }
+
+    /// The removed device confirmed: stop retrying for it. Accepted only from the endpoint the
+    /// notice was addressed to.
+    fn handle_revocation_ack(&self, from: iroh::EndpointId, device_id: DeviceId) {
+        let mut sync = load_sync(&self.data_dir);
+        let before = sync.tombstones.len();
+        sync.tombstones.retain(|t| {
+            !(t.device_id == device_id
+                && PeerTicket::decode(&t.ticket).is_ok_and(|p| p.endpoint_addr.id == from))
+        });
+        if sync.tombstones.len() != before {
+            if let Err(e) = save_sync(&self.data_dir, &sync) {
+                tracing::warn!(error = %e, "couldn’t save the confirmation");
+            }
+        }
+    }
+
+    /// This device was removed from its account. Obeyed only from the one device this joined
+    /// device knows (the approver, which alone holds the root key and can revoke).
+    async fn handle_revoked(&self, from: iroh::EndpointId) {
+        if !self.data_dir.join(JOINED_FILE).exists()
+            || !self.sibling_endpoints().iter().any(|(_, a)| a.id == from)
+        {
+            tracing::warn!(?from, "ignoring a removal notice that did not come from our approver");
+            return;
+        }
+        // Confirm first so the remover stops retrying, then leave.
+        let ack = LinkMessage::RevocationAck {
+            device_id: self.my_device,
+        };
+        if let Err(e) = self
+            .service
+            .send_wire(iroh::EndpointAddr::new(from), &WireMessage::Link(ack))
+            .await
+        {
+            tracing::debug!(error = %e, "couldn’t confirm the removal; the remover will retry");
+        }
+        for file in [JOINED_FILE, LINKED_FILE, SYNC_FILE, ACCOUNT_FILE] {
+            let _ = std::fs::remove_file(self.data_dir.join(file));
+        }
+        self.refresh_devices();
+        self.refresh_link_state();
+        self.hub.notify(
+            NoticeLevel::Warning,
+            "This device was removed from the account. Restart Siar to start fresh as its own account.",
+        );
+    }
+
+    // --- contacts added after linking ---------------------------------------------------
+
+    /// The linked devices (this account's other devices) and how to reach them.
+    fn sibling_endpoints(&self) -> Vec<(DeviceId, iroh::EndpointAddr)> {
+        load_linked(&self.data_dir)
+            .into_iter()
+            .filter_map(|l| {
+                let t = PeerTicket::decode(&l.ticket).ok()?;
+                Some((l.device_id, t.endpoint_addr))
+            })
+            .collect()
+    }
+
+    /// Tell this account's other devices about a contact just added here, so a contact made
+    /// *after* linking is not stranded on one device. The approving device pushes only to the
+    /// devices the person chose to share contacts with; a joined device pushes to the approver,
+    /// which relays on under that same rule. `except` is the device it came from.
+    pub(crate) async fn push_contact_to_siblings(
+        &self,
+        ticket_text: &str,
+        except: Option<iroh::EndpointId>,
+    ) {
+        let joined = self.data_dir.join(JOINED_FILE).exists();
+        let share = load_sync(&self.data_dir).share;
+        for (device_id, addr) in self.sibling_endpoints() {
+            if except == Some(addr.id) || (!joined && !share.contains(&device_id)) {
+                continue;
+            }
+            let msg = LinkMessage::ContactAdded {
+                ticket: ticket_text.to_owned(),
+            };
+            if let Err(e) = self
+                .service
+                .send_wire(addr, &WireMessage::Link(msg))
+                .await
+            {
+                tracing::debug!(error = %e, "couldn’t reach a linked device with a new contact");
+            }
+        }
+    }
+
+    async fn handle_contact_added(&self, from: iroh::EndpointId, ticket_text: String) {
+        let siblings = self.sibling_endpoints();
+        if !siblings.iter().any(|(_, a)| a.id == from) {
+            tracing::warn!(?from, "ignoring a contact pushed by a device that is not linked");
+            return;
+        }
+        let Ok(ticket) = PeerTicket::decode(&ticket_text) else {
+            return;
+        };
+        let own = PeerTicket::decode(&self.hub.read(|s| s.identity.ticket.clone()))
+            .ok()
+            .map(|t| t.endpoint_addr.id);
+        let id = ticket.endpoint_addr.id;
+        // Never turn this account's own devices into contacts of itself.
+        if own == Some(id) || siblings.iter().any(|(_, a)| a.id == id) {
+            return;
+        }
+        if self.import_contacts(std::slice::from_ref(&ticket_text)) == 0 {
+            return; // already known: nothing to tell anyone (this is what ends relaying)
+        }
+        self.hub
+            .notify(NoticeLevel::Info, "A contact from your other device was added here.");
+        if !self.data_dir.join(JOINED_FILE).exists() {
+            self.push_contact_to_siblings(&ticket_text, Some(from)).await;
+        }
     }
 
     async fn announce_removals(&self, devices: &[DeviceId]) {
@@ -545,6 +777,7 @@ impl Core {
         if !revoked.is_empty() {
             self.announce_removals(&revoked).await;
         }
+        self.deliver_tombstones().await;
         for l in load_linked(&self.data_dir) {
             if l.certificate.is_empty() || l.ticket.is_empty() {
                 continue;
@@ -615,10 +848,20 @@ impl Core {
             display_name: self.this_device_view().display_name,
             device_ticket: self.hub.read(|s| s.identity.ticket.clone()),
         };
-        self.service
+        if let Err(e) = self
+            .service
             .send_wire(approver.endpoint_addr.clone(), &WireMessage::Link(msg))
             .await
-            .map_err(|e| format!("couldn’t reach that device: {e}"))
+        {
+            // The user is told right now; don't leave a wait behind that would later announce a
+            // second, misleading "no answer".
+            *self
+                .link_join
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner) = None;
+            return Err(format!("couldn’t reach that device: {e}"));
+        }
+        Ok(())
     }
 
     /// Whether this device joined an account and the running core still uses
@@ -691,11 +934,18 @@ impl Core {
                 if self.take_join_wait(&from).is_some() {
                     self.hub.notify(
                         NoticeLevel::Warning,
-                        "The other device did not accept the link request.",
+                        "The other device did not accept the link request. The code may be wrong or expired, or the request was declined. Check the code and try again.",
                     );
                 }
             }
+            // A removal naming *this* device is the tombstone; any other is a contact's
+            // account losing a device.
+            LinkMessage::DeviceRemoved { device_id } if device_id == self.my_device => {
+                self.handle_revoked(from).await;
+            }
             LinkMessage::DeviceRemoved { device_id } => self.handle_device_removed(from, device_id),
+            LinkMessage::ContactAdded { ticket } => self.handle_contact_added(from, ticket).await,
+            LinkMessage::RevocationAck { device_id } => self.handle_revocation_ack(from, device_id),
             LinkMessage::SyncSent {
                 conversation,
                 message_id,
@@ -774,6 +1024,34 @@ impl Core {
             }
         }
         self.refresh_link_state();
+    }
+
+    /// A join request nobody answered within [`JOIN_WAIT`] ends here, with a message. Without
+    /// this the joining window just sat there: the wait expired silently and a late reply was
+    /// ignored, so the user could not tell "still waiting" from "never going to happen".
+    /// Runs from the 5-second link-state tick, so the notice arrives within a few seconds of the
+    /// deadline.
+    fn expire_join_wait(&self) {
+        let expired = {
+            let mut wait = self
+                .link_join
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            if wait
+                .as_ref()
+                .is_some_and(|w| w.until <= std::time::Instant::now())
+            {
+                wait.take()
+            } else {
+                None
+            }
+        };
+        if expired.is_some() {
+            self.hub.notify(
+                NoticeLevel::Warning,
+                "No answer to the link request. Check that your other device is online and showing a current code, then try again.",
+            );
+        }
     }
 
     /// Consume the join wait if `from` is the device we asked and it has not

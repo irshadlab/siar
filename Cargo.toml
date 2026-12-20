@@ -247,7 +247,6 @@ zkryptium = { path = "patches/zkryptium" }
 # cros-libva 0.0.13 still fails to compile against libva >= 1.23 headers (E0063, VP9 encode
 # picture params); see patches/cros-libva/SIAR-PATCH.md.
 cros-libva = { path = "patches/cros-libva" }
-
 # AV1 video tests: rav1e is generic so its hot code compiles in siar-media-av1.
 # Optimising both keeps the video-call test suite fast in dev builds.
 [profile.dev.package.rav1e]

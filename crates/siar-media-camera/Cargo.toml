@@ -1,0 +1,26 @@
+[package]
+name = "siar-media-camera"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+siar-media-core.workspace = true
+tracing.workspace = true
+thiserror.workspace = true
+# MJPEG (what most USB webcams send above ~480p). Pure Rust, SIMD, and — the reason it is here —
+# `raw_output().decode_into_planes` yields the JPEG's own Y/Cb/Cr planes with no RGB round trip.
+zune-jpeg = { version = "0.5.17", default-features = false, features = ["std", "x86", "neon"] }
+# SIMD plane resizer, used only when the camera cannot deliver the requested size natively.
+fast_image_resize = "6.2"
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+# Linux V4L2: `v4l2` feature = plain ioctl bindings, no libv4l/C library to link. The crate's
+# mmap streaming hands out driver buffers directly (no per-frame copy until conversion).
+[target.'cfg(target_os = "linux")'.dependencies]
+v4l = { version = "0.14", default-features = false, features = ["v4l2"] }
+
+[dev-dependencies]
+# Pure-Rust JPEG encoder: builds real MJPEG test frames (4:2:0) without a camera.
+jpeg-encoder = "0.7"

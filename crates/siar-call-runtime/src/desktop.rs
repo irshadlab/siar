@@ -7,8 +7,9 @@
 //!
 //! `cpal::Stream` is not `Send` on every backend, so the streams live on a dedicated thread and
 //! this type only holds channels, which is what lets the runtime keep `MediaDevices: Send`.
-//! No camera backend exists in this tree: `pull_video` yields nothing until one is supplied
-//! (V4L2 / AVFoundation / Media Foundation are platform work); decoded frames go to `on_frame`.
+//! Camera capture is `siar-media-camera` (V4L2, Linux only; also **not yet run against real
+//! hardware**, see that crate). On macOS/Windows `start_camera` logs and sends no video until an
+//! AVFoundation / Media Foundation backend exists. Decoded remote frames go to `on_frame`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
@@ -19,6 +20,7 @@ use std::time::Duration;
 use siar_call_core::AudioRoute;
 use siar_media_audio::call_threads::start_default_devices;
 use siar_media_audio::dsp::{FrontEndConfig, NoiseSuppression};
+use siar_media_camera::{Camera, Request as CameraRequest};
 use siar_media_core::{DecodedVideoFrame, RawVideoFrame};
 
 use crate::MediaDevices;
@@ -29,13 +31,14 @@ pub struct DesktopDevices {
     stop: Arc<AtomicBool>,
     muted: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
+    camera: Option<Camera>,
     on_frame: Box<dyn FnMut(DecodedVideoFrame) + Send>,
 }
 
 impl DesktopDevices {
     /// `on_frame`: where decoded remote video goes (the UI's renderer).
     pub fn new(on_frame: impl FnMut(DecodedVideoFrame) + Send + 'static) -> Self {
-        Self { cap_rx: None, play_tx: None, stop: Arc::new(AtomicBool::new(false)), muted: Arc::new(AtomicBool::new(false)), thread: None, on_frame: Box::new(on_frame) }
+        Self { cap_rx: None, play_tx: None, stop: Arc::new(AtomicBool::new(false)), muted: Arc::new(AtomicBool::new(false)), thread: None, camera: None, on_frame: Box::new(on_frame) }
     }
 }
 
@@ -89,11 +92,25 @@ impl MediaDevices for DesktopDevices {
     }
 
     fn start_camera(&mut self, width: u32, height: u32, fps: u16) {
-        tracing::warn!(width, height, fps, "no camera backend is wired on desktop yet: sending no video");
+        // Release any previous device first: two opens of one node would fail with EBUSY.
+        self.camera = None;
+        match Camera::open(None, CameraRequest { width, height, fps: u32::from(fps) }) {
+            Ok(camera) => self.camera = Some(camera),
+            Err(e) => tracing::warn!(width, height, fps, error = %e, "no camera available: sending no video"),
+        }
     }
-    fn stop_camera(&mut self) {}
+    fn stop_camera(&mut self) {
+        // Dropping the handle stops the capture thread and closes the device (camera light off).
+        self.camera = None;
+    }
     fn pull_video(&mut self) -> Option<RawVideoFrame> {
-        None
+        let camera = self.camera.as_ref()?;
+        if camera.has_failed() {
+            tracing::warn!("camera stopped delivering (unplugged?): sending no video");
+            self.camera = None;
+            return None;
+        }
+        camera.take_frame()
     }
     fn render(&mut self, frame: DecodedVideoFrame) {
         (self.on_frame)(frame);
@@ -107,5 +124,6 @@ impl MediaDevices for DesktopDevices {
         }
         self.cap_rx = None;
         self.play_tx = None;
+        self.camera = None;
     }
 }

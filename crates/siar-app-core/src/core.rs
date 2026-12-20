@@ -330,6 +330,18 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         });
     }
 
+    // A removed device that was offline gets its removal notice again until it confirms.
+    {
+        let core = core.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                tick.tick().await;
+                core.deliver_tombstones().await;
+            }
+        });
+    }
+
     tokio::spawn(retry_scheduler(core.service.clone()));
     tokio::spawn(delivery_poller(core.clone()));
     tokio::spawn(incoming_loop(core.clone(), incoming_rx));
@@ -1058,6 +1070,8 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                     });
                     let conversation = crate::peers::conversation_for(&ticket);
                     core.open_direct(ticket, name);
+                    // A contact made after linking must reach the account's other devices.
+                    core.push_contact_to_siblings(&ticket_text, None).await;
                     core.ensure_history(conversation).await;
                     core.advance_read(conversation);
                     core.hub.notify(NoticeLevel::Success, "Paired — say hello.");

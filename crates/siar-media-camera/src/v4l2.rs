@@ -19,10 +19,12 @@ use crate::format::{choose_mode, Mode, PixelFormat, Request};
 use crate::pipeline::SourceLayout;
 
 const BUFFERS: u32 = 4;
-/// Bounds how long a read blocks, so a stop request is noticed promptly.
-const READ_TIMEOUT: Duration = Duration::from_millis(250);
-/// `POLLIN` on Linux (`<poll.h>`).
-const POLLIN: i16 = 0x0001;
+/// How long a steady-state read waits before reporting "nothing yet", so a stop request is
+/// noticed promptly.
+const READ_TIMEOUT_MS: i32 = 250;
+/// How long the very first frame may take (sensors need time for exposure/white balance).
+/// Past this the camera is treated as dead instead of blocking forever.
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// A device node that can capture something we can convert.
 #[derive(Clone, Debug)]
@@ -101,10 +103,7 @@ pub struct V4l2Source {
     stream: MmapStream<'static>,
     _dev: Device,
     layout: SourceLayout,
-    /// True once `MmapStream::next()` has returned at least one frame (and therefore
-    /// enqueued all buffers and started streaming). We keep `stream`'s internal timeout
-    /// cleared and poll ourselves afterward because `v4l 0.14`'s `MmapStream::next()`
-    /// double-queues `arena_index` with `EINVAL` if its own `dequeue()` times out.
+    /// False until the first `next()` has queued the buffers and started streaming.
     started: bool,
 }
 
@@ -145,7 +144,9 @@ fn open_one(path: &Path, req: &Request) -> Result<V4l2Source, CameraError> {
     }
     tracing::info!(device = %path.display(), ?format, width = got.width, height = got.height, fps, "camera opened");
 
-    let stream = MmapStream::with_buffers(&dev, Type::VideoCapture, BUFFERS)?;
+    // No steady-state timeout on the stream itself: see `read` for why.
+    let mut stream = MmapStream::with_buffers(&dev, Type::VideoCapture, BUFFERS)?;
+    stream.set_timeout(FIRST_FRAME_TIMEOUT);
     // The stream owns an `Arc` of the device's fd handle (its `'a` only covers the mmap'd
     // buffer slices), so it does not borrow `dev`; `_dev` is kept anyway so the node stays open
     // for exactly as long as this source lives.
@@ -163,15 +164,17 @@ impl FrameSource for V4l2Source {
     }
 
     fn read(&mut self, sink: &mut dyn FnMut(&[u8])) -> Result<bool, CameraError> {
-        if self.started {
-            // Poll before calling `stream.next()` so `v4l 0.14`'s `next()` never hits a
-            // timeout between `queue(arena_index)` and `dequeue()` (which leaves the buffer
-            // queued and makes the following call fail with `EINVAL`).
-            let timeout_ms = READ_TIMEOUT.as_millis().min(i32::MAX as u128) as i32;
-            if self.stream.handle().poll(POLLIN, timeout_ms)? == 0 {
-                return Ok(false);
-            }
+        // v4l 0.14's `MmapStream::next()` re-queues the previously returned buffer *before*
+        // dequeuing. If a timeout fires inside it, that buffer is still queued in the kernel, so
+        // the next call queues it again and fails with EINVAL, killing capture (seen on real
+        // hardware during sensor warm-up). Therefore, once streaming, wait for readiness with our
+        // own `poll` first and only call `next()` when a frame is certain to be there.
+        if self.started && self.stream.handle().poll(libc::POLLIN, READ_TIMEOUT_MS)? == 0 {
+            return Ok(false);
         }
+        // The first `next()` queues every buffer and starts streaming, so it cannot be pre-polled;
+        // it uses the bounded FIRST_FRAME_TIMEOUT set at open instead. A timeout there is fatal
+        // (the stream would be poisoned as above), which is reported as an error, not a hang.
         match self.stream.next() {
             Ok((buf, meta)) => {
                 self.started = true;
@@ -181,7 +184,12 @@ impl FrameSource for V4l2Source {
                 }
                 Ok(true)
             }
-            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => Ok(false),
+            Err(e) if !self.started && e.kind() == std::io::ErrorKind::TimedOut => {
+                Err(CameraError::Io(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "camera produced no frame within the start-up timeout",
+                )))
+            }
             Err(e) => Err(e.into()),
         }
     }

@@ -16,6 +16,7 @@ siar-domain.workspace = true
 siar-media-core.workspace = true
 siar-media-audio = { path = "../siar-media-audio" }
 siar-media-av1 = { path = "../siar-media-av1" }  # desktop-only software AV1
+siar-media-camera = { path = "../siar-media-camera" }  # desktop-only V4L2 capture
 siar-media-hw.workspace = true
 siar-media-platform.workspace = true
 tokio.workspace = true

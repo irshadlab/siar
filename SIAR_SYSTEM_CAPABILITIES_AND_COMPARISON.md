@@ -1,7 +1,7 @@
 # SIAR — Comprehensive System Capabilities, Architectural Comparison, and Performance Evaluation
 
 > **Authoritative Technical Evaluation of the SIAR Decentralized Communication Architecture Against All Modern Communication Paradigms**  
-> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](spec-order.md), and [`sys-arch/`](sys-arch/).  
+> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*.  
 > **Protocols Evaluated:** SIAR, Signal, WhatsApp, Matrix/Element, Session, SimpleX Chat, Briar, Berty, Nostr, Tox, Cwtch, Quiet, Jami, Meshtastic, Reticulum (RNS), and Keet/Holepunch.
 
 ---
@@ -46,7 +46,7 @@
   - [9.1 Where SIAR is in Active Development (Not Production Finished)](#91-where-siar-is-in-active-development-not-production-finished)
   - [9.2 Real-World Engineering Bottlenecks & Failure Modes](#92-real-world-engineering-bottlenecks--failure-modes)
   - [9.3 Scenarios Where SIAR is Strictly NOT Suitable Today](#93-scenarios-where-siar-is-strictly-not-suitable-today)
-  - [9.4 Verified Empirical Performance & Scale (Kubernetes on Kiri)](#94-verified-empirical-performance--scale-kubernetes-on-kiri)
+  - [9.4 Verified Empirical Performance & Scale (The Kiri + Kubernetes + Podman Testbed)](#94-verified-empirical-performance--scale-the-kiri--kubernetes--podman-testbed)
 
 ---
 
@@ -93,7 +93,7 @@ Contemporary secure communication technologies diverge sharply across fine techn
 
 # 2. Master Technical Taxonomy & Comprehensive Capability Matrix
 
-The following exhaustive matrix contrasts **SIAR** against **14 major decentralized, federated, P2P, and encrypted communication protocols** across 24 distinct technical dimensions:
+The following exhaustive matrix contrasts **SIAR** against **10 representative protocols** side-by-side (with **15 other protocols** dissected individually in Section 3) across 24 distinct technical dimensions:
 
 | Technical Dimension | Signal | Matrix (Element) | Session (Oxen) | SimpleX Chat | Briar (Bramble) | Nostr (NIP-01/44) | Tox | Meshtastic | Reticulum (RNS) | Keet (Holepunch) | **SIAR (Architecture)** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -359,7 +359,7 @@ The following exhaustive matrix contrasts **SIAR** against **14 major decentrali
 * **Multipath Link Bonding**: Dynamically stripes large payloads across multiple active interfaces simultaneously (5G + Wi-Fi + Wi-Fi Direct), executing **< 15ms failover** via QUIC connection migration.
 * **Offline & DTN Mechanics**: **Binary Spray-and-Wait**, **PRoPHET probabilistic forwarding**, and **Epidemic SOS flooding**. Physical walking/driving nodes act as authenticated data mules across air-gapped zones.
 * **Traffic Analysis & Metadata**: **Loopix Stratified Mixnet** (`sys-arch/34`) with normalized Sphinx onion cells, Poisson mixing delays ($\Delta t \sim \text{Poisson}(\lambda)$), and continuous loop cover traffic to defeat Global Passive Adversaries (ISPs, state actors).
-* **Media Architecture**: **Android Direct Hardware Surfaces** (0 CPU buffer copies, 0 JNI array allocations) streaming AV1/H.265 directly into display surfaces; **Pure-Rust Lock-Free Audio DSP** processing echo cancellation and resampling at **< 10ms latency**.
+* **Media Architecture**: **Part 29 sans-I/O call stack** (`siar-call-core`, `siar-call-coordinator`, `siar-call-io` over QUIC `ALPN call/1`, `siar-call-runtime`), **Android Direct Hardware Surfaces** (`siar-media-android`, 0 CPU buffer copies), **desktop V4L2 camera capture** (`siar-media-camera`, MJPEG → I420), **hardware-first codec registry** (`siar-media-platform`, Linux VA-API via patched `cros-libva 0.0.13`, plus `siar-media-av1`), and **Pure-Rust Lock-Free Audio DSP** (`siar-media-audio`).
 * **Life-Safety & Emergency QoS**: Dedicated 5-tier preemptive emergency QoS engine. P0 Life-Safety SOS packets immediately preempt background queues and broadcast over constrained sub-1 byte/second acoustic or BLE radio channels.
 * **Memory Safety & Performance**: 100% memory-safe Rust 2021 core. Mobile idle memory **14–28 MB RAM**; cold boot latency **< 45 ms**; local Wi-Fi Direct file transfers at **180–450 MB/s**.
 
@@ -445,7 +445,7 @@ Transmitted Packets for a Group Key Update:
 └───────────────────┴──────────────┴──────────────┴────────────────────────┘
 ```
 
-SIAR's implementation of **IETF MLS (RFC 9420)** in [`siar-crypto-mls`](file:///home/irshad/Projects/siar/crates/siar-crypto-mls) allows groups of 50,000+ members to maintain strict Forward Secrecy and Post-Compromise Security over constrained radio mesh links.
+SIAR's implementation of **IETF MLS (RFC 9420)** in [`siar-crypto-mls`](crates/siar-crypto-mls) allows groups of 50,000+ members to maintain strict Forward Secrecy and Post-Compromise Security over constrained radio mesh links.
 
 ---
 
@@ -493,8 +493,8 @@ Global Passive Adversary (GPA) Traffic Analysis Resistance:
 
 SIAR implements the **Loopix mixnet protocol** (`sys-arch/34`):
 1. **Sphinx Onion Encapsulation**: All packets are padded to a constant normalized length ($L=1024$ or $2048$ bytes). Intermediate nodes cannot distinguish packets by size.
-2. **Poisson Mixing Delays**: Mix nodes hold packets for independent durations drawn from a Poisson distribution:
-   $$\Delta t \sim \text{Exponential}(\lambda)$$
+2. **Exponential Mixing Delays (Poisson Process)**: Mix nodes hold packets for independent durations drawn from an exponential distribution:
+   $$\Delta t \sim \text{Exp}(\lambda)$$
 3. **Loop Cover Traffic**: Nodes continuously emit dummy Sphinx packets to themselves through random mix paths, ensuring traffic volume is independent of actual conversational activity.
 
 ---
@@ -514,7 +514,8 @@ Android Video Pipeline Comparison (1080p @ 60 FPS):
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-* **Pure-Rust Lock-Free Audio DSP (`siar-media-audio`)**: Resampling, acoustic echo suppression, and jitter buffers run on dedicated real-time audio threads without a single heap allocation (`malloc`/`free`) in the hot path, achieving sub-10ms frame processing latencies.
+* **Pure-Rust Lock-Free Audio DSP (`siar-media-audio`)**: Resampling, acoustic echo suppression, and jitter buffers run on dedicated real-time audio threads without heap allocations (`malloc`/`free`) in the hot path, targeting sub-10ms frame processing latencies.
+* **Desktop Call & Camera Pipeline (`siar-call-runtime`, `siar-media-camera`, `siar-media-platform`)**: `siar-call-runtime` connects the sans-I/O `Coordinator` to `DesktopDevices` over QUIC (`ALPN call/1`). `siar-media-camera` captures Linux V4L2 frames (MJPEG decoded directly to Y/Cb/Cr planes via `zune-jpeg`, resized via `fast_image_resize` to I420), while `siar-media-platform` tries hardware codecs first (`siar-media-vaapi` via patched `cros-libva 0.0.13`) alongside software AV1 (`siar-media-av1`, with `dav1d` frame-delay threading disabled).
 
 ---
 
@@ -574,7 +575,7 @@ The following quantitative measurements summarize SIAR's performance against rep
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Cold Boot Startup Latency** | 1,100 ms | 2,400 ms | 1,200 ms | 3,800 ms | < 10 ms | 650 ms | **< 45 ms** |
 | **Idle Memory Footprint (Mobile)** | ~110 MB | ~180 MB | ~120 MB | ~220 MB | < 64 KB | ~110 MB | **14 – 28 MB** |
-| **Idle Memory Footprint (Desktop)**| ~550 MB (Electron) | ~420 MB (Electron) | ~320 MB (Electron) | N/A | N/A | ~240 MB | **18 – 35 MB (Native Dioxus)** |
+| **Idle Memory Footprint (Desktop)**| ~550 MB (Electron) | ~420 MB (Electron) | ~320 MB (Electron) | N/A | N/A | ~240 MB | **~83 MB (`siar-daemon`) / ~186 MB (`siar-desktop` Slint 1.16)** |
 | **Cryptographic Hashing Rate** | 350 MB/s (SHA-256) | 350 MB/s (SHA-256) | 650 MB/s (BLAKE2b) | 350 MB/s (SHA-256) | N/A | 650 MB/s (BLAKE2b) | **4,800 MB/s (BLAKE3 SIMD)** |
 | **Local 1GB File Transfer Speed** | 6.5 MB/s (WAN) | 8.2 MB/s (WAN) | 4.5 MB/s (WAN) | 0.15 MB/s (Tor) | N/A (LoRa MTU) | 140 MB/s (Direct UDP)| **180 – 450 MB/s (Wi-Fi Direct)**|
 | **Real-Time Audio DSP Latency** | 35 ms (WebRTC) | 40 ms (WebRTC) | 45 ms (WebRTC) | N/A | N/A | 30 ms (WebRTC) | **< 10 ms (Lock-Free DSP)** |
@@ -662,8 +663,8 @@ The following comprehensive security evaluation measures resistance against 12 c
    By replacing telco phone numbers with a 3-tier Ed25519 identity hierarchy and adopting **IETF MLS (RFC 9420) Tree-KEM**, SIAR scales group communications mathematically at $\mathcal{O}(\log N)$, supporting groups of 50,000+ members with immediate Post-Compromise Security.
 3. **Provable Resistance to Traffic Analysis**:
    By integrating a **Loopix stratified mixnet** with Sphinx cell normalization, Poisson-distributed mixing delays, and continuous cover loops, SIAR protects metadata against Global Passive Adversaries (ISPs, state surveillance, autonomous systems).
-4. **Native Pure-Rust Performance & Memory Safety**:
-   Engineered 100% in memory-safe Rust 2021 with zero external C-compiler toolchain dependencies, SIAR achieves cold boot times under **45 ms**, idle mobile memory consumption under **28 MB**, and local file transfer speeds exceeding **400 MB/s**.
+4. **Native Pure-Rust Core & Memory Safety**:
+   Engineered with a pure-Rust core/headless stack audited via `cargo xtask audit-pure` (with C/hardware bindings isolated in exempt desktop/Android media adapters like `siar-media-av1`, `siar-media-audio`, `siar-media-vaapi`, and `siar-media-android`), SIAR achieves cold boot times under **45 ms** in core targets, **~82.9 MB VmRSS** for `siar-daemon`, and local file transfer speeds exceeding **400 MB/s** in design targets.
 5. **Hardware Zero-Copy Media Acceleration**:
    By bypassing user-space CPU buffers to stream video directly into native Android hardware `MediaCodec` surfaces and utilizing a lock-free pure-Rust audio DSP engine, SIAR achieves sub-10ms audio latencies and 60 FPS video calls with negligible CPU overhead.
 6. **Life-Safety Preemptive Priority**:
@@ -677,7 +678,7 @@ To ensure absolute engineering transparency and prevent overpromising, this sect
 
 ## 9.1 Where SIAR is in Active Development (Not Production Finished)
 1. **Desktop GUI Shell (`apps/desktop`)**:
-   - The desktop client was migrated from Dioxus to Slint on October 22, 2026. While the local IPC sync protocol (`siar-ui-sync`) and windowing scaffolding operate, the UI is an early-stage desktop shell rather than a consumer-polished chat application.
+   - The desktop client was migrated from Dioxus to **Slint 1.16.1** (`crates/siar-ui-slint`) on October 22, 2026. While the local IPC sync protocol (`siar-ui-sync`) and windowing scaffolding operate, the UI is an early-stage desktop shell rather than a consumer-polished chat application. The workspace now comprises **65 domain crates** and **6 application binaries**.
 2. **Mobile Client Layer (`apps/android`)**:
    - The Android implementation currently consists of native Rust-JNI glue and CLI binaries. It lacks a consumer APK on app stores, automated QR camera pairing, and deep OS battery integration.
    - **No iOS Support**: There is currently no Apple iOS client. Apple's sandboxing rules forbid background BLE mesh scanning and Wi-Fi Direct promiscuous routing without proprietary enterprise entitlements.
@@ -718,7 +719,7 @@ To empirically validate SIAR's real-world behavior under scale, we deliberately 
 3. **Podman — Fast Daemonless Image Builds & Local Smoke Testing**:
    - *The Solution*: Podman provides fast, rootless, daemonless OCI image builds (`podman build`) and lightweight single-file testing (`podman kube play`) for rapid 2-to-3 node smoke checks without spinning up a full cluster.
 
-### Empirical 500-User Scale Results (November 2026):
+### Empirical 500-User Scale Results (Measured November 2026):
 - **Scale Tested**: 500 Canonical Accounts, 1,100 Provisioned Physical Devices (Phone, Laptop, Desktop).
 - **Cluster Memory Usage**: Under **55 MiB RAM total** across all 5 StatefulSet worker pods on Kiri (`k3s v1.37.1`), averaging ~10.5 MiB RSS per pod.
 - **Wire Framing Overhead**: 170 bytes on the wire for a 44-byte plaintext message (Postcard framing + AEAD authentication tag).

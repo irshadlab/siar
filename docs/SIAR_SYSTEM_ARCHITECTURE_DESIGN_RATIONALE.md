@@ -1,8 +1,8 @@
 # SIAR: System Architecture Master Rationale & Engineering Synthesis
 
-> **Authoritative Companion to [`sys-arch/`](sys-arch/)**  
+> **Authoritative Companion to `sys-arch/`** *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*  
 > **Complements:** [`spec-order.md`](spec-order.md), [`ROADMAP.md`](ROADMAP.md), [`README.md`](README.md), and [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).  
-> **Corpus Scope:** All 176 Architecture Specifications (Parts 01–33, UI-UX 01–27, and Parts 34–150; 514,448 lines, 875,254 words).
+> **Corpus Scope:** Full 176-spec design corpus (Parts 01–33, UI-UX 01–27, and Parts 34–150; 514,448 lines, 875,254 words). *(Note: individual `sys-arch/` markdown files are not checked into this working tree.)*
 
 ---
 
@@ -43,7 +43,7 @@
   - [3.17 SRE Resilience, Physical Tamper Zeroization & Load-Shedding (Specs 109–121)](#317-sre-resilience-physical-tamper-zeroization--load-shedding-specs-109121)
   - [3.18 Engineering Traceability Knowledge Graph & Evidence Archive (Specs 122–126)](#318-engineering-traceability-knowledge-graph--evidence-archive-specs-122126)
   - [3.19 Sandboxed WebAssembly Plugins & Information Flow Control (Specs 134–146)](#319-sandboxed-webassembly-plugins--information-flow-control-specs-134146)
-  - [3.20 Cross-Platform UI Architecture: Dioxus 0.7, Compose & `siar-ui-state`](#320-cross-platform-ui-architecture-dioxus-07-compose--siar-ui-state)
+  - [3.20 Cross-Platform UI Architecture: Slint 1.16, Compose & `siar-ui-state`](#320-cross-platform-ui-architecture-slint-116-compose--siar-ui-state)
 - [PART 4: Master Architecture Dependency Graph & Compile-Time Verifications](#part-4-master-architecture-dependency-graph--compile-time-verifications)
 
 ---
@@ -52,7 +52,7 @@
 
 ## 1.1 The Anatomy of `sys-arch/`: The 3 Tiers
 
-The [`sys-arch/`](sys-arch/) directory contains **176 specification documents** totaling **514,448 lines** and **875,254 words**. It is structured into three distinct tiers:
+The `sys-arch/` specification corpus contains **176 specification documents** totaling **514,448 lines** and **875,254 words**. It is structured into three distinct tiers:
 
 ```text
 sys-arch/ (176 Specifications · 514k+ lines)
@@ -66,8 +66,8 @@ sys-arch/ (176 Specifications · 514k+ lines)
 ├── 2. UI/UX & Cross-Platform Shells (Parts ui-ux-01 – ui-ux-27)
 │      72,610 lines · 27 Specs
 │      Execution: Parallel vertical slices with backend engines (Milestones 3, 4, 5).
-│      Focus: Dioxus 0.7 desktop shells, Android Compose shells, design tokens,
-│      virtualized message lists, composer, call surfaces, pairing, security center.
+│      Focus: Slint 1.16 desktop shells (migrated from Dioxus), Android Compose shells,
+│      design tokens, virtualized message lists, composer, call surfaces, pairing, security center.
 │
 └── 3. The Anonymous Network & Cloud Operating Ecosystem (Parts 34 – 150)
        336,106 lines · 116 Specs (Parts 34–138, 140–150; 139 reserved)
@@ -88,7 +88,7 @@ When traffic leaves local ad-hoc radios and traverses the public Internet, **enc
 
 A network-level passive observer (an ISP, autonomous system, or intelligence service) monitoring encrypted TLS/QUIC connections can reconstruct an entire organizational or social graph through **packet timing, packet size, and traffic volume analysis**.
 
-**Part 34 ([`sys-arch/34`](sys-arch/34-mixnet-loopix-sphinx-nym-high-anonymity-transport-architecture.md))** introduces the governing axiom of the upper architecture:
+**Part 34 (`sys-arch/34-mixnet-loopix-sphinx-nym-high-anonymity-transport-architecture.md`)** introduces the governing axiom of the upper architecture:
 > *"SIAR must treat anonymity as an explicit routing and security property, not as a side effect of encryption or relaying."*
 
 ### Why It Takes Over 100 Files
@@ -136,10 +136,10 @@ Building a truly metadata-private network requires re-engineering every computin
 
 ## 1.4 The Server Database Architecture: PostgreSQL vs. Pure-Rust Sovereign Stack
 
-In [`sys-arch/74`](sys-arch/74-anonymous-network-database-persistent-state-transaction-boundaries-schema-evolution-storage-engine-architecture.md), SIAR establishes a **"No One-Database Dogma"** (§22). Persistence is decoupled across 4 storage classes: SQL, Key-Value, Object Storage, and Append-Only Log.
+In `sys-arch/74-anonymous-network-database-persistent-state-transaction-boundaries-schema-evolution-storage-engine-architecture.md`, SIAR establishes a **"No One-Database Dogma"** (§22). Persistence is decoupled across 4 storage classes: SQL, Key-Value, Object Storage, and Append-Only Log.
 
 ### The Standard Reference Baseline (Cloud/Enterprise)
-* **Control-Plane Database: PostgreSQL** ([`sys-arch/74`](sys-arch/74-anonymous-network-database-persistent-state-transaction-boundaries-schema-evolution-storage-engine-architecture.md) §24, [`sys-arch/62`](sys-arch/62-anonymous-network-deployment-packaging-infrastructure-provisioning-bare-metal-vm-container-runtime-reproducible-operations-architecture.md) §314). Access via `SQLx` or `Diesel` behind a `Repository<T>` trait. Stores mixnet topology, node credentials, tenant configuration, and billing credits. **No plaintext user content is ever stored in the database.**
+* **Control-Plane Database: PostgreSQL** (`sys-arch/74` §24, `sys-arch/62` §314). Access via `SQLx` or `Diesel` behind a `Repository<T>` trait. Stores mixnet topology, node credentials, tenant configuration, and billing credits. **No plaintext user content is ever stored in the database.**
 * **Bulk Media: S3-Compatible Object Store** (MinIO, Ceph, AWS S3).
 * **Anti-Replay / Nonce Cache: Redis**.
 * **Event Bus: Apache Kafka / NATS JetStream**.
@@ -181,7 +181,7 @@ Developing SIAR feels grueling because it rejects the compromises that typical c
 ## 1.6 Implementation Feasibility: Concrete Product vs. North Star Architecture
 
 * **The Concrete Product (Specs 01–33 + UI-UX 01–27 = 60 Specs)**:  
-  **Fully feasible, actionable, and substantially implemented.** 29 workspace crates already exist. Milestone 1 (Tier 0 Headless Core) is nearing full completion, with Specs 01, 02, and 03 completely closed and passing hundreds of automated tests.
+  **Fully feasible, actionable, and substantially implemented.** **65 domain workspace crates** and **6 application binaries** (`apps/android`, `apps/cli`, `apps/daemon`, `apps/desktop`, `apps/emergency-node`, `apps/root-ceremony`) already exist, with **70 implementation docs** in [`docs/implementation/`](docs/implementation/README.md). Six of nine Tier-0 foundational specs (01, 02, 03, 04, 08, 09) are spec-complete or substantially complete.
 * **The Extended Network Ecosystem (Specs 34–150 = 116 Specs)**:  
   This is a **North Star Architecture**. It outlines how a complete sovereign internet ecosystem functions over a multi-year horizon. Having these specifications written ensures that early decisions (packet headers, storage abstractions, capability matrices) never conflict with future requirements like mixnets or WASM sandboxing.
 
@@ -252,7 +252,7 @@ Every subsystem in SIAR must strictly adhere to five foundational mathematical a
 │ Axiom II      │ Strict Metadata Neutrality    │ Len(Enc(m1)) = Len(Enc(m2)) via Sphinx cells.   │
 │ Axiom III     │ Offline State Monotonicity    │ State convergence forms a Join-Semilattice (L). │
 │ Axiom IV      │ Cryptographic Shredding       │ Erase(K) ⟹ Adv_CPA(D) = 0 for storage at rest.  │
-│ Axiom V       │ Hermetic Memory Safety        │ #![forbid(unsafe_code)] + zero external C ABI.  │
+│ Axiom V       │ Hermetic Core Safety          │ Pure-Rust core/headless; audited C exemptions.  │
 └───────────────┴───────────────────────────────┴─────────────────────────────────────────────────┘
 ```
 
@@ -273,8 +273,8 @@ The global state of messages, channels, and outbox tickets forms a conflict-free
 $$\text{Keyspace } \mathcal{K}_t \longrightarrow \mathcal{K}_{t+1} = \text{HKDF}(\mathcal{K}_t, \text{Input}), \quad \text{Shred}(\mathcal{K}_t) \implies \mathbb{P}[\text{Invert}(\mathcal{K}_t \mid \mathcal{K}_{t+1})] < 2^{-256}$$
 Once a ratchet epoch completes or a message is acknowledged, all intermediate keys are zeroized in RAM via `zeroize::Zeroize`. When an outbox or conversation record is deleted, its file encryption key is shredded, ensuring data at rest is mathematically irrecoverable even under physical flash memory extraction.
 
-### 2.5 Axiom V: Hermetic Memory Safety & Zero External C-Toolchains (HMS)
-Every workspace crate compiles with zero C/C++ compiler toolchain dependencies (`gcc`, `clang`, or `ndk-build`). Core crates enforce `#![deny(unsafe_code)]`. Memory is strictly bounded with pre-allocated ring buffers and static token buckets to eliminate out-of-memory (OOM) killer panics in low-RAM embedded targets.
+### 2.5 Axiom V: Hermetic Memory Safety & Pure-Rust Core (HMS)
+Core and headless workspace crates target pure Rust with zero mandatory C/C++ compiler toolchain dependencies (`gcc`, `clang`, or `ndk-build`), audited continuously by `cargo xtask audit-pure` against `xtask/audit-pure.ron`. Platform-specific C/hardware bindings are strictly isolated in exempt desktop/Android adapter crates (e.g., `siar-media-av1` / `dav1d`, `siar-media-audio` / `libopus`, `siar-media-vaapi` / patched `cros-libva 0.0.13`, and `siar-media-android`). Memory is bounded with pre-allocated ring buffers and static token buckets to reduce out-of-memory (OOM) risks in low-RAM embedded targets.
 
 ---
 
@@ -368,7 +368,7 @@ A user sending a message during an unexpected power cut, battery drop, or kernel
 | **SQLite (via `rusqlite`)** | WAL journal | 🔴 Requires `clang`/`gcc` C toolchain | Rich SQL | 8 – 24 MB | 🔴 **Rejected**: Heavy C-toolchain dependency violates hermetic build invariant. |
 | **Sled (Embedded KV)** | Log-Structured Merge | Pure Rust | Key-Value only | 12 – 40 MB | 🟡 **Rejected**: Incomplete ACID transactions; historical corruption bugs. |
 | **redb / fjall (Embedded KV)** | Copy-On-Write B-Tree / LSM | Pure Rust | Key-Value only | 2 – 8 MB | 🟢 **Adopted for Mailboxes**: Ideal for blind key-value envelopes. |
-| **Stoolap (Pure-Rust Embedded SQL)** | **ACID WAL + Micro-transactions** | **Pure Rust (`#![no_std]` capable)** | **Relational SQL queries** | **< 4 MB** | 🟢 **Adopted for Engine**: Hermetic compilation, zero C-FFI, relational schema. |
+| **Stoolap (Pure-Rust Embedded SQL)** | **ACID WAL + Micro-transactions** | **Pure Rust (`stoolap 0.4.2`)** | **Relational SQL queries** | **< 4 MB** | 🟢 **Adopted for Engine**: Hermetic compilation, zero C-FFI, relational schema (blobs base64-encoded via `blob_codec.rs`). |
 
 #### Architectural Decision
 Messages are processed through a **Transactional Outbox & Append-Only Event Log** with causal gap detection (`siar-storage`). A message enters `OutboxState::Pending` inside an atomic transaction before any radio transmission is attempted.
@@ -488,8 +488,8 @@ SIAR coordinates **Synchronized Duty-Cycled Radio Wakeup Windows**:
 To serve as an indestructible communications backbone, SIAR must run on unattended rooftop solar repeaters, municipal emergency trucks, and low-cost OpenWrt home routers without requiring a desktop display or smartphone UI.
 
 #### Architectural Decision
-* **Headless Runtime (`apps/emergency-node`)**: Compiles to a static native binary (< 15 MB) controlled entirely via local Unix Domain Sockets or encrypted loopback IPC using JSON-RPC/Postcard.
-* **Stable C-ABI FFI (`crates/siar-ffi`)**: Exposes an opaque pointer C API with memory ownership semantics (`siar_engine_init`, `siar_send_message`, `siar_free`), allowing integration into legacy C/C++ tactical software, Kotlin JNI wrappers, and iOS Swift UniFFI bindings.
+* **Headless Daemons (`apps/daemon`, `apps/emergency-node`)**: `siar-daemon` is the sole state custodian controlled via local Unix Domain Sockets / Windows named pipes and authenticated remote administration (`siar-admin`, ALPN `comm-admin/1`). `siar-emergency-node` runs unattended as a static-friendly DTN relay and anonymous mailbox node.
+* **Stable C-ABI FFI *(Planned — Part 19)***: A dedicated FFI crate (`crates/siar-ffi`) is planned to expose an opaque-pointer C API with explicit ownership semantics (`siar_engine_init`, `siar_send_message`, `siar_free`) once the underlying Rust APIs stabilize, complementing the existing Android JNI bridges (`apps/android/rust-jni-glue`, `apps/android/messaging-jni`).
 
 ---
 
@@ -510,7 +510,9 @@ SIAR Zero-Copy Pipeline (0 CPU Buffer Copies):
                                                                        [Direct QUIC Packet]
 ```
 
-* **Pure-Rust Lock-Free Audio DSP (`siar-media-audio`)**: Jitter buffering, acoustic drift resampling, and DC-offset removal execute on dedicated real-time audio threads without a single heap allocation (`malloc`/`free`) in the audio path, achieving sub-10ms latency.
+* **Part 29 Sans-I/O Call Architecture (`siar-call-*`)**: Call logic is split cleanly into `siar-call-protocol` (`call/1` bounded wire framing), `siar-call-core` (deterministic I/O-free state machine), `siar-call-security` (signed ephemeral-DH handshake, per-stream keys, encrypted history), `siar-call-adapters` (`TrustedAccountStore` directory bridge), `siar-call-coordinator` (sans-I/O queue coordinator), `siar-call-io` (`IrohCallLink` over QUIC ALPN `call/1`), `siar-call-runtime` (async `DesktopDevices` runner), and `siar-call-platform` (OS call UI/audio session bridge).
+* **Pure-Rust Lock-Free Audio DSP (`siar-media-audio`)**: Jitter buffering, acoustic drift resampling, and DC-offset removal execute on dedicated real-time audio threads without heap allocations (`malloc`/`free`) in the hot path, targeting sub-10ms latency. Codec-free `SVM1` voice-message containers live separately in `siar-voice-message` so daemons never link audio codecs.
+* **Desktop Camera & Hardware Codec Registry**: `siar-media-camera` captures Linux V4L2 mmap frames (MJPEG decoded directly to Y/Cb/Cr planes via `zune-jpeg`, resized via `fast_image_resize` to I420). `siar-media-platform` builds a hardware-first `CodecBackend` registry (`siar-media-vaapi` via patched `cros-libva 0.0.13` on Linux; `siar-media-videotoolbox` and `siar-media-mediafoundation` are scaffolded shells), alongside software AV1 (`siar-media-av1`, with `dav1d` frame-delay threading disabled).
 * **Native Hardware Surfaces (`siar-media-android`)**: Decoded video frames render directly to native Android `SurfaceView` hardware overlays with zero user-space memory copies.
 
 ---
@@ -551,8 +553,8 @@ Tor was designed for low-latency interactive web browsing. Because Tor does not 
 | **Loopix Stratified Mixnet** | **Normalized Sphinx Cells** | **Poisson-distributed delays** | **Independent $\text{Exp}(\lambda)$ delays** | 🟢 **Proven resistance against Global Passive Adversary** |
 
 #### Architectural Decision
-For high-threat communications across public networks, SIAR utilizes the **Loopix mixnet architecture** (`sys-arch/34`). Messages are packed into Sphinx onion cells. Each mix node delays the packet by an independently drawn Poisson duration:
-$$\Delta t \sim \text{Poisson}(\lambda)$$
+For high-threat communications across public networks, SIAR utilizes the **Loopix mixnet architecture** (`sys-arch/34`). Messages are packed into Sphinx onion cells. Each mix node delays the packet by an independently drawn exponential duration (matching a Poisson mixing process):
+$$\Delta t \sim \text{Exp}(\lambda)$$
 Continuous Poisson cover traffic (dummy loops sent to oneself) makes it mathematically impossible for an ISP or intelligence service to distinguish whether a user is actively sending messages or idling.
 
 ---
@@ -630,15 +632,15 @@ If an extension reads data labeled `Confidential` (such as a decrypted message),
 
 ---
 
-### 3.20 Cross-Platform UI Architecture: Dioxus 0.7, Compose & `siar-ui-state`
+### 3.20 Cross-Platform UI Architecture: Slint 1.16, Compose & `siar-ui-state`
 
 #### The Problem
 Building cross-platform apps with Electron results in 500MB+ RAM consumption and sluggish responsiveness. Rewriting business logic separately for Android, iOS, and Desktop causes behavioral divergences and synchronization bugs.
 
 #### Architectural Decision
-* **Native Desktop (Linux/Windows)**: **Dioxus 0.7** provides native Rust GUI performance, memory consumption under 30MB RAM, and zero Chromium overhead.
+* **Native Desktop (Linux/Windows)**: **Slint 1.16.1** (`apps/desktop`, `crates/siar-ui-slint`, migrated from Dioxus in October 2026) provides a declarative native Rust GUI with zero Chromium overhead, communicating with `siar-daemon` over local IPC via `siar-ui-sync`.
 * **Native Android**: **Jetpack Compose** handles native Android gestures, OS lifecycle events, and direct hardware surfaces.
-* **Shared State Engine (`siar-ui-state`)**: All UI logic (optimistic message lists, outbox ticket state machines, SAS pairing flows, call signaling state) is written once in pure Rust and shared across all platforms via UniFFI/JNI.
+* **Shared State Engine (`siar-ui-model`, `siar-ui-state`, `siar-ui-sync`)**: All UI logic (optimistic message lists, outbox ticket state machines, SAS pairing flows, call signaling state) is written once in pure Rust and decoupled from the daemon runtime.
 
 ---
 
@@ -665,9 +667,9 @@ graph TD
     end
 
     subgraph T2["Tier 2: UI/UX Shells (ui-ux-01 to ui-ux-27)"]
-        S28 --> UX01[Dioxus 0.7 Desktop Shell]
+        S28 --> UX01[Slint 1.16 Desktop Shell]
         S28 --> UX02[Android Compose Native Shell]
-        UX01 & UX02 --> UXShared[siar-ui-state Shared State Machine]
+        UX01 & UX02 --> UXShared[siar-ui-state / siar-ui-sync Shared State]
     end
 
     subgraph T3["Tier 3: Anonymous Network & Ecosystem (Specs 34-150)"]

@@ -8,18 +8,33 @@
 //! guessed from dav1d's C header from memory. All `unsafe` in this
 //! workspace for AV1 decode is confined to this one file.
 //!
+//! # Latency: this decoder is configured for real-time calls
+//!
+//! libdav1d's defaults are tuned for *throughput* (file playback): `n_threads = 0` means one
+//! worker per logical core, and `max_frame_delay = 0` means `ceil(sqrt(n_threads))` frames of
+//! frame-threading delay (up to 8). On a 16-thread desktop that is 4 frames: the first
+//! `dav1d_get_picture` calls return `-EAGAIN` and every later picture is 3 frames stale. A
+//! call that feeds one temporal unit and expects one picture back then shows nothing, then lags,
+//! and — worse — behaves differently depending on the host's core count (a 1-core CI box has a
+//! delay of 1 and passes). So [`Av1SoftwareDecoder`] always sets `max_frame_delay = 1` (libdav1d's
+//! documented low-latency mode: tile/post-filter threading *within* a frame, no frame
+//! threading) and bounds `n_threads` (see [`MAX_CALL_DECODE_THREADS`]).
+//!
 //! dav1d's own calling convention, reflected in this wrapper:
-//! - `dav1d_send_data` can return `-EAGAIN`, meaning "call
-//!   `dav1d_get_picture` to drain a buffered picture first, then retry
-//!   sending." This wrapper loops on that internally so callers just
-//!   see a normal `decode(&self, frame) -> Result<...>`.
+//! - `dav1d_send_data` can return `-EAGAIN`, meaning "a picture is pending; call
+//!   `dav1d_get_picture` before I accept more data." `decode` drains once after every send, so
+//!   with one shown frame per temporal unit (what rav1e and RTP AV1 packetization produce) this
+//!   is not reached. If it ever is, the unconsumed buffer is released (it stays owned by the
+//!   caller on `-EAGAIN`/error) rather than leaked; this wrapper does not retry or queue
+//!   multiple pictures per call.
 //! - `dav1d_get_picture` returning `-EAGAIN` means "no picture ready
 //!   yet, feed more data" — not an error. Since `decode` here is called
 //!   once per already-encoded frame (one temporal unit at a time,
 //!   matching `EncodedVideoFrame`), this surfaces as
 //!   `DecodeError::Unsupported` describing "buffered, no picture yet"
-//!   rather than a real decode failure — dav1d's own lookahead can
-//!   delay output by a frame or two, same as any real AV1/HEVC decoder.
+//!   rather than a real decode failure. With `max_frame_delay = 1` this
+//!   only happens when the bitstream itself produces no output for a
+//!   unit (e.g. a temporal unit with only non-shown frames).
 //! - `Dav1dPicture`'s planes are **not guaranteed contiguous** —
 //!   `stride[0]`/`stride[1]` can exceed the plane's actual width
 //!   (alignment padding), so this copies row by row rather than a
@@ -27,15 +42,24 @@
 //!   padding garbage into `RawVideoFrame`'s tightly-packed layout.
 
 use dav1d_sys::{
-    dav1d_close, dav1d_data_create, dav1d_default_settings, dav1d_get_picture, dav1d_open,
-    dav1d_picture_unref, dav1d_send_data, Dav1dContext, Dav1dData, Dav1dPicture, Dav1dSettings,
-    DAV1D_PIXEL_LAYOUT_I420,
+    dav1d_close, dav1d_data_create, dav1d_data_unref, dav1d_default_settings, dav1d_get_picture,
+    dav1d_open, dav1d_picture_unref, dav1d_send_data, Dav1dContext, Dav1dData, Dav1dPicture,
+    Dav1dSettings, DAV1D_PIXEL_LAYOUT_I420,
 };
 use siar_media_core::{
     DecodeError, DecodedVideoFrame, EncodedVideoFrame, RawVideoFrame, Resolution, VideoCodec,
     VideoDecoder,
 };
 use std::ptr;
+
+/// Upper bound on dav1d worker threads for one call decoder when the caller does not choose.
+///
+/// With `max_frame_delay = 1` dav1d can only parallelise *inside* a frame (tiles and the
+/// post-filter), which stops paying off well before "all cores" at call resolutions, while every
+/// extra worker costs memory and wake-ups — and a group call runs one decoder per participant,
+/// so "all cores each" oversubscribes the machine. Conservative on purpose; use
+/// [`Av1SoftwareDecoder::with_threads`] to override.
+pub const MAX_CALL_DECODE_THREADS: usize = 4;
 
 pub struct Av1SoftwareDecoder {
     ctx: *mut Dav1dContext,
@@ -50,7 +74,24 @@ pub struct Av1SoftwareDecoder {
 unsafe impl Send for Av1SoftwareDecoder {}
 
 impl Av1SoftwareDecoder {
+    /// Low-latency decoder with `min(logical cores, `[`MAX_CALL_DECODE_THREADS`]`)` workers.
     pub fn new() -> Result<Self, DecodeError> {
+        Self::with_threads(0)
+    }
+
+    /// Low-latency decoder (`max_frame_delay = 1`, always) with an explicit worker count.
+    /// `threads == 0` selects the default described on [`Av1SoftwareDecoder::new`]. The thread
+    /// count never changes output latency, only how a single frame's decode is parallelised.
+    pub fn with_threads(threads: usize) -> Result<Self, DecodeError> {
+        let threads = if threads == 0 {
+            std::thread::available_parallelism()
+                .map_or(1, |n| n.get())
+                .min(MAX_CALL_DECODE_THREADS)
+        } else {
+            threads
+        };
+        let n_threads = libc::c_int::try_from(threads).unwrap_or(libc::c_int::MAX);
+
         // SAFETY: `settings` is a plain-old-data struct dav1d itself
         // populates via `dav1d_default_settings` before we pass a
         // pointer to it into `dav1d_open` — no uninitialized reads,
@@ -59,6 +100,9 @@ impl Av1SoftwareDecoder {
         let ctx = unsafe {
             let mut settings: Dav1dSettings = std::mem::zeroed();
             dav1d_default_settings(&mut settings);
+            settings.n_threads = n_threads;
+            // Real-time: no frame threading, so one temporal unit in -> one picture out.
+            settings.max_frame_delay = 1;
 
             let mut ctx: *mut Dav1dContext = ptr::null_mut();
             let ret = dav1d_open(&mut ctx, &settings);
@@ -102,6 +146,13 @@ impl Av1SoftwareDecoder {
         // already prevents a call after drop). `&mut data` is a valid
         // pointer to a `Dav1dData` we just initialized above.
         let send_ret = unsafe { dav1d_send_data(self.ctx, &mut data) };
+        // SAFETY: dav1d takes ownership of the buffer only when `dav1d_send_data` returns 0
+        // ("the data was consumed"); on `-EAGAIN` or an error it stays ours and must be released
+        // here or it leaks. After a successful send `data` has been zeroed by dav1d and
+        // `dav1d_data_unref` on a zeroed `Dav1dData` does nothing (libdav1d's implementation
+        // behaviour, not a header guarantee; every successful decode in this crate's tests runs
+        // this path), so one unconditional call covers every outcome.
+        unsafe { dav1d_data_unref(&mut data) };
         if send_ret != 0 && send_ret != -libc::EAGAIN {
             return Err(DecodeError::Backend(format!(
                 "dav1d_send_data failed: {}",
@@ -339,5 +390,72 @@ mod tests {
         let decoded = decoded_frame.expect("decoder produced a decoded frame");
         assert_eq!(decoded.frame.resolution, Resolution::new(width, height));
         assert_eq!(decoded.frame.timestamp_micros, 42);
+    }
+
+    /// Regression for a failure that only appeared on many-core hosts. libdav1d's defaults
+    /// (`n_threads = 0` = all cores, `max_frame_delay = 0` = `ceil(sqrt(n_threads))`) enable frame
+    /// threading, so on e.g. a 16-thread desktop the first pictures never came out and every later
+    /// one was several frames stale — while a 1-core box had a delay of 1 and passed. The thread
+    /// count is therefore forced here regardless of the host.
+    ///
+    /// Strict on purpose (unlike the round-trip test above, which swallows "buffered"): every
+    /// non-empty packet must decode *immediately*, and the picture must be the one that packet
+    /// contains. Each input frame is a flat luma level derived from its timestamp, and the encoder
+    /// stamps a packet with the capture time of the frame it encodes, so a stale picture shows up
+    /// as a wrong level.
+    #[test]
+    fn every_packet_yields_its_own_picture_immediately_at_any_thread_count() {
+        use crate::encoder::{Av1EncoderSettings, Av1SoftwareEncoder};
+        use siar_media_core::VideoEncoder;
+
+        const SIZE: u32 = 64;
+        // 16 frames keep `40 + 12 * n` inside 8 bits (max 220); a one-frame lag is a 12-level miss.
+        const FRAMES: u64 = 16;
+        let level = |frame_no: u64| (40 + 12 * frame_no) as i32;
+
+        for threads in [1usize, 4, 16, 64] {
+            let mut encoder = Av1SoftwareEncoder::new(Av1EncoderSettings {
+                width: SIZE,
+                height: SIZE,
+                speed: 10,
+                target_bitrate_bps: 400_000,
+                max_key_frame_interval: 30,
+            })
+            .unwrap();
+            let mut decoder = Av1SoftwareDecoder::with_threads(threads).unwrap();
+            let (y, u, v) = RawVideoFrame::expected_plane_sizes(Resolution::new(SIZE, SIZE));
+
+            let mut decoded = 0;
+            for frame_no in 0..FRAMES {
+                let raw = RawVideoFrame {
+                    resolution: Resolution::new(SIZE, SIZE),
+                    y_plane: vec![level(frame_no) as u8; y],
+                    u_plane: vec![128; u],
+                    v_plane: vec![128; v],
+                    timestamp_micros: frame_no,
+                };
+                let packet = encoder.encode(&raw).unwrap();
+                if packet.data.is_empty() {
+                    continue; // encoder-side lookahead, not the decoder's concern
+                }
+                let packet_frame = packet.timestamp_micros;
+                let out = decoder.decode(&packet).unwrap_or_else(|e| {
+                    panic!(
+                        "threads={threads}: packet for frame {packet_frame} did not decode \
+                         immediately: {e:?}"
+                    )
+                });
+                let luma = &out.frame.y_plane;
+                let mean = luma.iter().map(|&p| p as i64).sum::<i64>() / luma.len() as i64;
+                let want = level(packet_frame) as i64;
+                assert!(
+                    (mean - want).abs() <= 6,
+                    "threads={threads}: decoded the wrong (stale) picture for frame \
+                     {packet_frame}: mean luma {mean}, expected about {want}"
+                );
+                decoded += 1;
+            }
+            assert!(decoded >= 8, "threads={threads}: only {decoded} packets decoded");
+        }
     }
 }

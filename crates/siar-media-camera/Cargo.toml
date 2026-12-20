@@ -20,6 +20,7 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 # mmap streaming hands out driver buffers directly (no per-frame copy until conversion).
 [target.'cfg(target_os = "linux")'.dependencies]
 v4l = { version = "0.14", default-features = false, features = ["v4l2"] }
+libc = "0.2" # POLLIN for the readiness poll in v4l2.rs
 
 [dev-dependencies]
 # Pure-Rust JPEG encoder: builds real MJPEG test frames (4:2:0) without a camera.

@@ -77,6 +77,17 @@ pub enum LinkMessage {
         text: String,
         sent_at_millis: u64,
     },
+    /// Between a person's own linked devices: "I just added this contact", so a contact made
+    /// *after* linking reaches the other devices too. Appended last (wire indices of earlier
+    /// variants are unchanged). The receiver trusts it only from a device it has linked.
+    ContactAdded {
+        ticket: String,
+    },
+    /// From a removed device back to the device that removed it: "I received the removal and
+    /// left the account", so the remover can stop retrying. Appended last.
+    RevocationAck {
+        device_id: DeviceId,
+    },
 }
 
 impl LinkMessage {
@@ -117,7 +128,8 @@ impl LinkMessage {
                     && device_ticket.len() <= MAX_LINK_TICKET_BYTES
             }
             Self::SyncSent { text, .. } => text.len() <= MAX_SYNC_TEXT_BYTES,
-            Self::Denied | Self::DeviceRemoved { .. } => true,
+            Self::ContactAdded { ticket } => ticket.len() <= MAX_LINK_TICKET_BYTES,
+            Self::Denied | Self::DeviceRemoved { .. } | Self::RevocationAck { .. } => true,
         }
     }
 }
@@ -190,5 +202,25 @@ mod tests {
         let m = sync(5);
         let bytes = postcard::to_allocvec(&m).unwrap();
         assert_eq!(postcard::from_bytes::<LinkMessage>(&bytes).unwrap(), m);
+    }
+
+    #[test]
+    fn variant_indices_are_pinned_and_the_new_messages_round_trip_within_limits() {
+        // Deployed devices decode by index: appending is safe, reordering is a wire break.
+        let first_byte = |m: &LinkMessage| postcard::to_allocvec(m).unwrap()[0];
+        let device_id = DeviceId::new();
+        assert_eq!(first_byte(&LinkMessage::Denied), 2);
+        assert_eq!(first_byte(&LinkMessage::DeviceRemoved { device_id }), 4);
+        let added = LinkMessage::ContactAdded { ticket: "t".into() };
+        let ack = LinkMessage::RevocationAck { device_id };
+        assert_eq!(first_byte(&added), 6);
+        assert_eq!(first_byte(&ack), 7);
+        for m in [added, ack] {
+            let bytes = postcard::to_allocvec(&m).unwrap();
+            assert_eq!(postcard::from_bytes::<LinkMessage>(&bytes).unwrap(), m);
+            assert!(m.within_limits());
+        }
+        let huge = LinkMessage::ContactAdded { ticket: "t".repeat(MAX_LINK_TICKET_BYTES + 1) };
+        assert!(!huge.within_limits());
     }
 }

@@ -16,4 +16,4 @@ workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 # `cros-libva` is the VA-API binding the ChromiumOS `cros-codecs` crate is built on, so the
 # session layer (when it lands) shares one binding instead of two.
 [target.'cfg(target_os = "linux")'.dependencies]
-libva = { package = "cros-libva", version = "0.0.12" }
+libva = { package = "cros-libva", version = "0.0.13" }

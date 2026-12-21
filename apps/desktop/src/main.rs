@@ -146,6 +146,7 @@ fn run_app(socket: std::path::PathBuf) -> Result<()> {
     .map_err(|e| anyhow!("couldn't create the window: {e}"))?;
 
     let hub = ui.hub();
+    let socket_for_join = socket.clone();
     let stop = tokio_util::sync::CancellationToken::new();
     {
         let (state, stop) = (hub.state(), stop.clone());
@@ -154,6 +155,34 @@ fn run_app(socket: std::path::PathBuf) -> Result<()> {
             match reach_daemon(&socket).await {
                 Ok(()) => siar_ui_sync::run_remote(socket, state, command_rx, stop).await,
                 Err(message) => state.update(|s| s.startup_error = Some(message)),
+            }
+        });
+    }
+
+    // A device that has just joined an account finishes the join by restarting the background
+    // service once (the running core keeps its old id until then). Same routine as the "Restart
+    // now" button; the button stays as the fallback if this fails.
+    {
+        let (state, socket, stop) = (hub.state(), socket_for_join.clone(), stop.clone());
+        runtime.spawn(async move {
+            let outcome = siar_ui_sync::auto_restart_once(
+                move || state.lock().link.restart_needed,
+                Duration::from_secs(3),
+                Duration::from_millis(500),
+                &stop,
+                move || async move {
+                    let start_socket = socket.clone();
+                    siar_ui_sync::restart_daemon(&socket, move || async move {
+                        reach_daemon(&start_socket).await
+                    })
+                    .await
+                },
+            )
+            .await;
+            match outcome {
+                siar_ui_sync::AutoRestart::Restarted => tracing::info!("finished joining the account: service restarted"),
+                siar_ui_sync::AutoRestart::Failed(e) => tracing::warn!(error = %e, "automatic restart after joining failed; use Restart now"),
+                siar_ui_sync::AutoRestart::Cancelled => {}
             }
         });
     }

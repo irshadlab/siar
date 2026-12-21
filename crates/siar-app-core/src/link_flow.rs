@@ -22,7 +22,6 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use siar_domain::{AccountId, DeviceId};
-use siar_identity_multidevice::certificate::DeviceCertificate;
 use siar_identity_multidevice::root_key::{RootIdentityKey, RootPublicKey};
 use siar_messaging::PeerTicket;
 use siar_protocol::link::LinkMessage;
@@ -31,7 +30,9 @@ use siar_ui_model::NoticeLevel;
 use siar_ui_state::{DeviceSecurityFlag, DeviceSecurityView, DeviceTrustState};
 
 use crate::core::Core;
-use crate::linking::{accept_certificate, LinkError, LinkRequest};
+use crate::delegation_chain::{decode_chain, encode_chain, DelegationFile};
+use crate::linking::{accept_certificate_chain, LinkError, LinkRequest};
+use siar_identity_multidevice::delegation::{ApprovalDelegation, MAX_DELEGATION_LIFETIME_MILLIS};
 
 const ROOT_KEY_FILE: &str = "root.key";
 const LINKED_FILE: &str = "linked_devices.bin";
@@ -106,6 +107,21 @@ fn save_sync(dir: &Path, file: &LinkSyncFile) -> std::io::Result<()> {
     std::fs::rename(tmp, dir.join(SYNC_FILE))
 }
 
+/// The account root public key this device knows: its own (it holds the key) or the one it was
+/// given when it joined (tests only).
+#[cfg(test)]
+pub(crate) fn known_root_public_key(dir: &Path) -> Option<[u8; 32]> {
+    load_root(dir)
+        .map(|k| k.root_public_key().0)
+        .or_else(|| read_joined(dir).map(|j| j.root_public_key))
+}
+
+/// The account id this device joined (tests only).
+#[cfg(test)]
+pub(crate) fn joined_account_id(dir: &Path) -> Option<AccountId> {
+    read_joined(dir).map(|j| j.account_id)
+}
+
 /// Removal notices still unconfirmed (tests only).
 #[cfg(test)]
 pub(crate) fn tombstone_count(dir: &Path) -> usize {
@@ -145,6 +161,16 @@ fn load_root(dir: &Path) -> Option<RootIdentityKey> {
     let bytes = std::fs::read(dir.join(ROOT_KEY_FILE)).ok()?;
     let seed: [u8; 32] = bytes.as_slice().try_into().ok()?;
     Some(RootIdentityKey::from_seed(&seed))
+}
+
+/// Who is approving a new device on this machine.
+enum Approver {
+    Root(RootIdentityKey),
+    Delegate(ApprovalDelegation),
+}
+
+fn read_joined(dir: &Path) -> Option<JoinedFile> {
+    postcard::from_bytes(&std::fs::read(dir.join(JOINED_FILE)).ok()?).ok()
 }
 
 /// The account's root key, created on first use. `Err` for a joined device,
@@ -276,8 +302,26 @@ impl Core {
 
     /// Open a one-time link offer. Show `code` and `ticket` to the person
     /// setting up the other device.
+    /// Who may approve new devices on this device: the root-key holder, or a joined device the
+    /// root holder has delegated to (and only while that delegation is in force). The second value
+    /// is the account's root public key, which new devices verify against.
+    fn approver(&self) -> Result<(Approver, [u8; 32]), String> {
+        if let Some(joined) = read_joined(&self.data_dir) {
+            let delegation = DelegationFile::load(&self.data_dir)
+                .mine
+                .filter(|d| d.is_active(millis_now()))
+                .ok_or_else(|| {
+                    "Only the device that created this account can link new devices, unless it has allowed this one to. Ask it to allow this device to approve.".to_owned()
+                })?;
+            return Ok((Approver::Delegate(delegation), joined.root_public_key));
+        }
+        let root = root_key_for_offers(&self.data_dir)?; // creates the key on first use
+        let public = root.root_public_key().0;
+        Ok((Approver::Root(root), public))
+    }
+
     pub fn link_open_offer(&self) -> Result<LinkOfferView, String> {
-        root_key_for_offers(&self.data_dir)?; // creates the key on first use
+        self.approver()?;
         let code = self
             .link_offers
             .lock()
@@ -355,7 +399,15 @@ impl Core {
     /// contact tickets (so it can reach them without re-pairing). Either way,
     /// every contact is told the account has a new device.
     pub async fn link_approve(&self, device: DeviceId, share_contacts: bool) -> Result<(), String> {
-        let root = root_key_for_offers(&self.data_dir)?;
+        let (approver, root_public_key) = self.approver()?;
+        // A delegate signs with its own device key, read from disk only when actually needed.
+        let signer = match &approver {
+            Approver::Delegate(_) => Some(
+                siar_crypto::DeviceIdentity::load_from_file(&self.data_dir.join("identity.bin"))
+                    .map_err(|e| format!("couldn’t load this device’s key: {e}"))?,
+            ),
+            Approver::Root(_) => None,
+        };
         let now = millis_now();
         let (pending, cert) = {
             let mut offers = self
@@ -368,9 +420,20 @@ impl Core {
                 .find(|p| p.request.device_id == device)
                 .map(|p| (*p).clone())
                 .ok_or_else(|| LinkError::NoSuchRequest.to_string())?;
-            let cert = offers
-                .approve(device, now, &root, self.local_account, 1)
-                .map_err(|e| e.to_string())?;
+            let cert = match (&approver, &signer) {
+                (Approver::Root(root), _) => {
+                    offers.approve(device, now, root, self.local_account, 1)
+                }
+                (Approver::Delegate(delegation), Some(key)) => offers.approve_delegated(
+                    device,
+                    now,
+                    delegation,
+                    |m| key.sign(m).to_bytes(),
+                    1,
+                ),
+                (Approver::Delegate(_), None) => Err(LinkError::BadCertificate),
+            }
+            .map_err(|e| e.to_string())?;
             (pending, cert)
         };
         let endpoint = self
@@ -381,7 +444,12 @@ impl Core {
             .ok_or_else(|| "that device is no longer connected".to_owned())?;
         let mut linked = load_linked(&self.data_dir);
         linked.retain(|l| l.device_id != device);
-        let certificate = postcard::to_allocvec(&cert).map_err(|e| e.to_string())?;
+        let delegation = match &approver {
+            Approver::Delegate(d) => Some(d),
+            Approver::Root(_) => None,
+        };
+        let account_id = delegation.map_or(self.local_account, |d| d.account_id);
+        let certificate = encode_chain(&cert, delegation).map_err(|e| e.to_string())?;
         linked.push(LinkedDevice {
             device_id: device,
             name: pending.request.display_name.clone(),
@@ -404,8 +472,8 @@ impl Core {
         }
         self.refresh_devices();
         let msg = LinkMessage::Approved {
-            account_id: self.local_account,
-            root_public_key: root.root_public_key().0,
+            account_id,
+            root_public_key,
             certificate: certificate.clone(),
             approver_device: self.my_device,
             approver_public_key: self.local_key,
@@ -423,7 +491,7 @@ impl Core {
         // Tell every contact the account has a new device (best effort; it is
         // repeated at start-up for any contact that was offline).
         self.announce_device(
-            root.root_public_key().0,
+            root_public_key,
             certificate,
             pending.request.ticket.clone(),
         )
@@ -505,6 +573,138 @@ impl Core {
                 .await
             {
                 tracing::debug!(error = %e, "removed device unreachable; will retry");
+            }
+        }
+    }
+
+    /// Let a linked device approve new devices too. The root key does **not** move: it signs a
+    /// short-lived delegation that this device can show, and that can be taken back. Root holder
+    /// only.
+    pub async fn link_grant_approval(&self, device: DeviceId) -> Result<(), String> {
+        let root = root_key_for_offers(&self.data_dir)?;
+        let linked = load_linked(&self.data_dir)
+            .into_iter()
+            .find(|l| l.device_id == device)
+            .ok_or_else(|| "That device is not linked to this account.".to_owned())?;
+        let ticket = PeerTicket::decode(&linked.ticket)
+            .map_err(|_| "That device can’t be reached.".to_owned())?;
+        let now = millis_now();
+        let mut file = DelegationFile::load(&self.data_dir);
+        file.next_serial += 1;
+        let serial = file.next_serial;
+        // One live grant per device: a new one replaces (and revokes) the old.
+        let superseded: Vec<u64> = file
+            .granted
+            .iter()
+            .filter(|(d, _)| *d == device)
+            .map(|(_, s)| *s)
+            .collect();
+        file.revoked.extend(superseded);
+        file.granted.retain(|(d, _)| *d != device);
+        file.granted.push((device, serial));
+        let delegation = ApprovalDelegation::issue(
+            &root,
+            self.local_account,
+            device,
+            linked.public_key,
+            serial,
+            now,
+            now.saturating_add(MAX_DELEGATION_LIFETIME_MILLIS),
+        );
+        file.save(&self.data_dir)
+            .map_err(|e| format!("couldn’t save the permission: {e}"))?;
+        let bytes = postcard::to_allocvec(&delegation).map_err(|e| e.to_string())?;
+        self.service
+            .send_wire(
+                ticket.endpoint_addr.clone(),
+                &WireMessage::Link(LinkMessage::GrantApproval { delegation: bytes }),
+            )
+            .await
+            .map_err(|e| format!("couldn’t reach that device: {e}"))?;
+        self.hub.notify(
+            NoticeLevel::Info,
+            format!("{} can now approve new devices for 30 days.", linked.name),
+        );
+        Ok(())
+    }
+
+    /// Take the permission back. Root holder only.
+    pub async fn link_revoke_approval(&self, device: DeviceId) -> Result<(), String> {
+        root_key_for_offers(&self.data_dir)?;
+        let mut file = DelegationFile::load(&self.data_dir);
+        let Some(serial) = file.granted.iter().find(|(d, _)| *d == device).map(|(_, s)| *s) else {
+            return Err("That device was not allowed to approve devices.".into());
+        };
+        file.granted.retain(|(d, _)| *d != device);
+        file.revoked.push(serial);
+        file.save(&self.data_dir)
+            .map_err(|e| format!("couldn’t save the change: {e}"))?;
+        if let Some(t) = load_linked(&self.data_dir)
+            .into_iter()
+            .find(|l| l.device_id == device)
+            .and_then(|l| PeerTicket::decode(&l.ticket).ok())
+        {
+            let _ = self
+                .service
+                .send_wire(
+                    t.endpoint_addr,
+                    &WireMessage::Link(LinkMessage::RevokeApproval { serial }),
+                )
+                .await;
+        }
+        self.hub
+            .notify(NoticeLevel::Info, "That device can no longer approve new devices.");
+        Ok(())
+    }
+
+    /// A delegation arrived. Trusted for its *signature* (it must verify against the account root
+    /// key we hold) and for naming this very device and key; where it came from is only a sanity
+    /// check.
+    fn handle_grant_approval(&self, from: iroh::EndpointId, bytes: &[u8]) {
+        let Ok(d) = postcard::from_bytes::<ApprovalDelegation>(bytes) else {
+            return;
+        };
+        let Some(joined) = read_joined(&self.data_dir) else {
+            tracing::warn!("ignoring an approval grant: this device did not join an account");
+            return;
+        };
+        if !self.sibling_endpoints().iter().any(|(_, a)| a.id == from)
+            || d.account_id != joined.account_id
+            || d.delegate_device_id != self.my_device
+            || d.delegate_public_key != self.local_key
+            || d.verify_signature(&RootPublicKey(joined.root_public_key)).is_err()
+            || !d.is_active(millis_now())
+        {
+            tracing::warn!(?from, "ignoring an approval grant that did not check out");
+            return;
+        }
+        let mut file = DelegationFile::load(&self.data_dir);
+        if file.mine.as_ref().is_some_and(|m| m.serial > d.serial) {
+            return; // an older grant arriving late
+        }
+        file.mine = Some(d);
+        if let Err(e) = file.save(&self.data_dir) {
+            tracing::warn!(error = %e, "couldn’t save the approval grant");
+            return;
+        }
+        self.hub
+            .notify(NoticeLevel::Info, "This device can now approve new devices.");
+        self.refresh_link_state();
+    }
+
+    fn handle_revoke_approval(&self, from: iroh::EndpointId, serial: u64) {
+        if !self.sibling_endpoints().iter().any(|(_, a)| a.id == from) {
+            return;
+        }
+        let mut file = DelegationFile::load(&self.data_dir);
+        if file.mine.as_ref().is_some_and(|m| m.serial == serial) {
+            file.mine = None;
+            if file.save(&self.data_dir).is_ok() {
+                self.hub.notify(
+                    NoticeLevel::Warning,
+                    "This device can no longer approve new devices.",
+                );
+                self.refresh_link_state();
             }
         }
     }
@@ -945,6 +1145,8 @@ impl Core {
             }
             LinkMessage::DeviceRemoved { device_id } => self.handle_device_removed(from, device_id),
             LinkMessage::ContactAdded { ticket } => self.handle_contact_added(from, ticket).await,
+            LinkMessage::GrantApproval { delegation } => self.handle_grant_approval(from, &delegation),
+            LinkMessage::RevokeApproval { serial } => self.handle_revoke_approval(from, serial),
             LinkMessage::RevocationAck { device_id } => self.handle_revocation_ack(from, device_id),
             LinkMessage::SyncSent {
                 conversation,
@@ -971,18 +1173,19 @@ impl Core {
                     tracing::warn!(?from, "ignoring an unsolicited link approval");
                     return;
                 };
-                let cert: DeviceCertificate = match postcard::from_bytes(&certificate) {
-                    Ok(c) => c,
-                    Err(_) => {
+                let (cert, delegation) = match decode_chain(&certificate) {
+                    Some(parts) => parts,
+                    None => {
                         self.hub
                             .notify(NoticeLevel::Warning, "The link approval was malformed.");
                         return;
                     }
                 };
                 if cert.account_id != account_id
-                    || accept_certificate(
+                    || accept_certificate_chain(
                         &RootPublicKey(root_public_key),
                         &cert,
+                        delegation.as_ref(),
                         self.my_device,
                         &self.local_key,
                         millis_now(),
@@ -1094,8 +1297,8 @@ impl Core {
             );
             return;
         };
-        let (Ok(cert), Ok(ticket)) = (
-            postcard::from_bytes::<DeviceCertificate>(certificate),
+        let (Some((cert, delegation)), Ok(ticket)) = (
+            decode_chain(certificate),
             PeerTicket::decode(device_ticket),
         ) else {
             tracing::warn!(?from, "ignoring a malformed device announcement");
@@ -1105,10 +1308,11 @@ impl Core {
             .contact_devices
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if let Err(why) = crate::contact_devices::verify_announcement(
+        if let Err(why) = crate::contact_devices::verify_announcement_chain(
             devices.known_root(contact),
             root_public_key,
             &cert,
+            delegation.as_ref(),
             &ticket,
             millis_now(),
         ) {

@@ -88,6 +88,17 @@ pub enum LinkMessage {
     RevocationAck {
         device_id: DeviceId,
     },
+    /// From the account's root-key holder to one of its own devices: "you may approve new
+    /// devices". Carries a root-signed, expiring `ApprovalDelegation` (postcard). The receiver
+    /// trusts the *signature*, not the sender. Appended last.
+    GrantApproval {
+        delegation: Vec<u8>,
+    },
+    /// Root-key holder to a delegate: "that delegation (by serial) is revoked; discard it".
+    /// Appended last.
+    RevokeApproval {
+        serial: u64,
+    },
 }
 
 impl LinkMessage {
@@ -129,7 +140,11 @@ impl LinkMessage {
             }
             Self::SyncSent { text, .. } => text.len() <= MAX_SYNC_TEXT_BYTES,
             Self::ContactAdded { ticket } => ticket.len() <= MAX_LINK_TICKET_BYTES,
-            Self::Denied | Self::DeviceRemoved { .. } | Self::RevocationAck { .. } => true,
+            Self::GrantApproval { delegation } => delegation.len() <= MAX_LINK_CERTIFICATE_BYTES,
+            Self::Denied
+            | Self::DeviceRemoved { .. }
+            | Self::RevocationAck { .. }
+            | Self::RevokeApproval { .. } => true,
         }
     }
 }
@@ -215,6 +230,8 @@ mod tests {
         let ack = LinkMessage::RevocationAck { device_id };
         assert_eq!(first_byte(&added), 6);
         assert_eq!(first_byte(&ack), 7);
+        assert_eq!(first_byte(&LinkMessage::GrantApproval { delegation: vec![1] }), 8);
+        assert_eq!(first_byte(&LinkMessage::RevokeApproval { serial: 1 }), 9);
         for m in [added, ack] {
             let bytes = postcard::to_allocvec(&m).unwrap();
             assert_eq!(postcard::from_bytes::<LinkMessage>(&bytes).unwrap(), m);

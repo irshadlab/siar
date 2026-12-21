@@ -43,6 +43,14 @@ pub enum AppCommand {
     LinkRevoke {
         device: DeviceId,
     },
+    /// Let a linked device approve new devices too (the account key stays on this device).
+    LinkGrantApproval {
+        device: DeviceId,
+    },
+    /// Take that permission back.
+    LinkRevokeApproval {
+        device: DeviceId,
+    },
     /// Join an account from this (fresh) device with an offer's ticket + code.
     LinkJoin {
         ticket_text: String,

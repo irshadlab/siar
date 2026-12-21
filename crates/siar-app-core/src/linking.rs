@@ -257,12 +257,62 @@ impl LinkOffers {
         ))
     }
 
+    /// Like [`approve`](Self::approve), but as a *delegated* approver: the certificate is signed
+    /// with this device's own key and is only valid together with `delegation`.
+    pub fn approve_delegated(
+        &mut self,
+        device: DeviceId,
+        now_millis: u64,
+        delegation: &siar_identity_multidevice::delegation::ApprovalDelegation,
+        sign_with_device_key: impl FnOnce(&[u8]) -> [u8; 64],
+        generation: u64,
+    ) -> Result<DeviceCertificate, LinkError> {
+        let i = self
+            .pending
+            .iter()
+            .position(|p| p.request.device_id == device && p.expires_at_millis > now_millis)
+            .ok_or(LinkError::NoSuchRequest)?;
+        let p = self.pending.remove(i);
+        siar_identity_multidevice::delegation::issue_as_delegate(
+            sign_with_device_key,
+            delegation,
+            p.request.device_id,
+            p.request.device_public_key,
+            now_millis,
+            DeviceRole::Standard.default_capabilities(),
+            generation,
+        )
+        .map_err(|_| LinkError::BadCertificate)
+    }
+
     /// A person declined: forget the request.
     pub fn reject(&mut self, device: DeviceId) -> bool {
         let before = self.pending.len();
         self.pending.retain(|p| p.request.device_id != device);
         self.pending.len() != before
     }
+}
+
+/// The new device's check of a certificate that may have been issued by a delegated approver.
+pub fn accept_certificate_chain(
+    root_public_key: &RootPublicKey,
+    certificate: &DeviceCertificate,
+    delegation: Option<&siar_identity_multidevice::delegation::ApprovalDelegation>,
+    my_device: DeviceId,
+    my_public_key: &[u8; 32],
+    now_millis: u64,
+) -> Result<(), LinkError> {
+    if certificate.device_id != my_device
+        || &certificate.device_public_key != my_public_key
+        || certificate.is_expired(now_millis)
+        || !certificate
+            .capabilities
+            .contains(DeviceCapabilitySet::SEND_MESSAGE)
+        || !crate::delegation_chain::chain_is_valid(root_public_key.0, certificate, delegation, &[])
+    {
+        return Err(LinkError::BadCertificate);
+    }
+    Ok(())
 }
 
 /// The new device's check of the certificate it was sent.

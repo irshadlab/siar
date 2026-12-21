@@ -1151,6 +1151,209 @@ async fn a_forged_removal_from_anyone_but_the_approver_is_ignored_and_stale_noti
     assert_eq!(crate::link_flow::tombstone_count(&a.core.data_dir), 0);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_message_to_a_contact_with_two_devices_shows_each_devices_own_delivery() {
+    use siar_domain::DeliveryState;
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-perdevice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await; // Alice, first device
+    let b = start_node(&tmp.join("b")).await; // Alice, second device
+    let c = start_node(&tmp.join("c")).await; // Carol sends
+
+    let (ta, tc) = (ticket_of(&a), ticket_of(&c));
+    let (conv_a_c, conv_c_a) = (conv_of_ticket(&tc), conv_of_ticket(&ta));
+    a.hub.dispatch(AppCommand::PairWithTicket { ticket_text: tc.clone() });
+    c.hub.dispatch(AppCommand::PairWithTicket { ticket_text: ta.clone() });
+    wait_until("A and C paired", || {
+        a.hub.read(|s| s.can_send(conv_a_c)) && c.hub.read(|s| s.can_send(conv_c_a))
+    })
+    .await;
+    link_devices(&a, &b, true).await;
+    wait_until("C recorded Alice's second device", || {
+        !c.core.contact_devices.lock().unwrap().siblings_of(conv_c_a).is_empty()
+    })
+    .await;
+
+    c.hub.dispatch(AppCommand::SendMessage {
+        conversation: conv_c_a,
+        text: siar_domain::MessageText::parse("hello both".into()).unwrap(),
+    });
+    let sent = || {
+        c.hub.read(|s| {
+            s.timelines.get(&conv_c_a).and_then(|t| {
+                t.visible().filter(|e| e.from_me).last().map(|e| e.message_id)
+            })
+        })
+    };
+    wait_until("Carol's message exists", || sent().is_some()).await;
+    let id = sent().unwrap();
+
+    // Each of Alice's devices reports for itself, attributed to the right device.
+    wait_until("both devices confirm", || {
+        let d = c.core.delivery_by_device(id);
+        d.len() == 2 && d.iter().all(|x| x.state == DeliveryState::Delivered)
+    })
+    .await;
+    let d = c.core.delivery_by_device(id);
+    assert_eq!(d[0].device, None, "first entry is the contact's first device");
+    assert_eq!(d[1].device, Some(device_of(&b)), "second entry is Bob’s device");
+
+    // The "any device" rule: put the first device back to "sent, unconfirmed" while the other
+    // device has it. The message must read as delivered, not stall at sent.
+    c.core.messages.update_delivery_state(id, DeliveryState::Sent).unwrap();
+    c.hub.update(|s| s.timeline_mut(conv_c_a).update_delivery_state(id, DeliveryState::Sent));
+    wait_until("the overall state follows the device that has it", || {
+        c.hub.read(|s| {
+            s.timelines
+                .get(&conv_c_a)
+                .and_then(|t| t.visible().find(|e| e.message_id == id).map(|e| e.delivery_state))
+                == Some(DeliveryState::Delivered)
+        })
+    })
+    .await;
+}
+
+/// `joiner` asks `approver` to link it, and `approver`'s person says yes (no contact sharing).
+async fn join_through(approver: &Node, joiner: &Node) {
+    approver.hub.dispatch(AppCommand::LinkOpenOffer);
+    wait_until("offer shown", || approver.hub.read(|s| s.link.offer.is_some())).await;
+    let offer = approver.hub.read(|s| s.link.offer.clone()).unwrap();
+    joiner.hub.dispatch(AppCommand::LinkJoin { ticket_text: offer.ticket, code: offer.code });
+    wait_until("request waits", || approver.hub.read(|s| !s.link.pending.is_empty())).await;
+    let waiting = approver.hub.read(|s| s.link.pending[0].device_id);
+    approver.hub.dispatch(AppCommand::LinkApprove { device: waiting, share_contacts: false });
+    wait_until("joiner is in", || joiner.core.data_dir.join("joined_account.bin").exists()).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_delegated_device_links_a_third_device_without_ever_holding_the_root_key() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-delegate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await; // created the account, holds root.key
+    let b = start_node(&tmp.join("b")).await; // joined through A
+    let c = start_node(&tmp.join("c")).await; // wants to join through B
+    link_devices(&a, &b, false).await;
+
+    // Before any grant, B cannot approve anyone: it says why, and shows no offer.
+    b.hub.dispatch(AppCommand::LinkOpenOffer);
+    wait_until("B explains", || {
+        notice_of(&b).is_some_and(|(_, t)| t.contains("Only the device that created this account"))
+    })
+    .await;
+    assert!(b.hub.read(|s| s.link.offer.is_none()));
+
+    // A allows B. The key itself stays on A.
+    a.hub.dispatch(AppCommand::LinkGrantApproval { device: device_of(&b) });
+    wait_until("B holds the grant", || {
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_some()
+    })
+    .await;
+    assert!(!b.core.data_dir.join("root.key").exists(), "the root key must never reach B");
+
+    // Now C joins through B, and trusts the chain (B's signature + A's delegation).
+    join_through(&b, &c).await;
+    assert!(!c.core.data_dir.join("root.key").exists());
+    assert_eq!(
+        crate::link_flow::known_root_public_key(&c.core.data_dir),
+        crate::link_flow::known_root_public_key(&a.core.data_dir),
+        "C is in A's account, under A's root key"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn taking_the_permission_back_stops_the_delegate_from_approving() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-undelegate-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    link_devices(&a, &b, false).await;
+    a.hub.dispatch(AppCommand::LinkGrantApproval { device: device_of(&b) });
+    wait_until("B holds the grant", || {
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_some()
+    })
+    .await;
+
+    a.hub.dispatch(AppCommand::LinkRevokeApproval { device: device_of(&b) });
+    wait_until("B loses it", || {
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_none()
+    })
+    .await;
+    b.hub.update(|s| s.notice = None);
+    b.hub.dispatch(AppCommand::LinkOpenOffer);
+    wait_until("B is refused again", || {
+        notice_of(&b).is_some_and(|(_, t)| t.contains("Only the device that created this account"))
+    })
+    .await;
+    assert!(b.hub.read(|s| s.link.offer.is_none()));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_forged_or_misdirected_grant_is_ignored() {
+    use siar_identity_multidevice::delegation::ApprovalDelegation;
+    use siar_identity_multidevice::root_key::RootIdentityKey;
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-forged-grant-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    let stranger = start_node(&tmp.join("s")).await;
+    link_devices(&a, &b, false).await;
+
+    // A stranger tries to make itself B's approver with a delegation signed by its own "root".
+    let b_ticket = siar_messaging::PeerTicket::decode(&ticket_of(&b)).unwrap();
+    let joined_account = crate::link_flow::joined_account_id(&b.core.data_dir).unwrap();
+    let fake_root = RootIdentityKey::generate();
+    let forged = ApprovalDelegation::issue(
+        &fake_root, joined_account, device_of(&b), b_ticket.ed25519_verifying, 1, 1_000, 1_000 + 60_000_000,
+    );
+    // Also a *valid shape* delegation naming a different device.
+    let wrong_device = ApprovalDelegation::issue(
+        &fake_root, joined_account, siar_domain::DeviceId::new(), b_ticket.ed25519_verifying, 2, 1_000, 2_000,
+    );
+    for d in [forged, wrong_device] {
+        stranger
+            .core
+            .service
+            .send_wire(
+                b_ticket.endpoint_addr.clone(),
+                &siar_protocol::WireMessage::Link(siar_protocol::link::LinkMessage::GrantApproval {
+                    delegation: postcard::to_allocvec(&d).unwrap(),
+                }),
+            )
+            .await
+            .unwrap();
+    }
+
+    // The decisive case for the signature check: a genuine sibling (A) sends a grant that is
+    // correct in every other respect (right account, right device and key, in force now) but is
+    // signed by the wrong root. Only the signature can reject it.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64;
+    let wrong_signature = ApprovalDelegation::issue(
+        &fake_root, joined_account, device_of(&b), b_ticket.ed25519_verifying, 3, now - 1_000, now + 600_000,
+    );
+    a.core
+        .service
+        .send_wire(
+            b_ticket.endpoint_addr.clone(),
+            &siar_protocol::WireMessage::Link(siar_protocol::link::LinkMessage::GrantApproval {
+                delegation: postcard::to_allocvec(&wrong_signature).unwrap(),
+            }),
+        )
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_none(),
+        "B accepted a grant it should have refused"
+    );
+}
+
 /// What the chat list shows for `conversation` on `node`, if it exists.
 fn preview_of(node: &Node, conversation: siar_domain::ConversationId) -> Option<String> {
     node.hub.read(|s| {

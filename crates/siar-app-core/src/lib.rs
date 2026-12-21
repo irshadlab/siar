@@ -8,6 +8,8 @@
 mod attach;
 pub mod bootstrap;
 pub mod contact_devices;
+pub mod copy_tracking;
+pub mod delegation_chain;
 pub mod core;
 mod history;
 mod host;

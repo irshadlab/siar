@@ -857,6 +857,7 @@ pub mod certificate;
 pub mod client_api;
 pub mod contact_verification;
 pub mod definition_of_done;
+pub mod delegation;
 pub mod destination;
 pub mod device_authorization;
 pub mod device_classes;

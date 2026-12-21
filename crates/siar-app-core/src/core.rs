@@ -42,7 +42,7 @@ pub struct Core {
     device_directory: Arc<InMemoryDeviceDirectory>,
     contact_repo: Arc<dyn ContactRepository + Send + Sync>,
     security_repo: Arc<dyn SecurityEventRepository + Send + Sync>,
-    messages: Arc<dyn MessageRepository + Send + Sync>,
+    pub(crate) messages: Arc<dyn MessageRepository + Send + Sync>,
     pub(crate) local_account: AccountId,
     pub(crate) hub: Arc<StateHub>,
     /// Part 13: the one place the core asks "may I do this background work now?".
@@ -86,6 +86,8 @@ pub struct Core {
     pub(crate) link_shown: Mutex<Option<(String, String)>>,
     /// Extra devices of each contact (see `contact_devices`).
     pub(crate) contact_devices: Mutex<crate::contact_devices::ContactDevices>,
+    /// Which per-device copies belong to which sent message (see `copy_tracking`).
+    pub(crate) message_copies: Mutex<crate::copy_tracking::MessageCopies>,
 }
 
 /// At most this many contacts are checked per relay per poll; the rest follow
@@ -175,6 +177,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         link_join: Mutex::new(None),
         link_shown: Mutex::new(None),
         contact_devices: Mutex::new(crate::contact_devices::ContactDevices::load(&data_dir)),
+        message_copies: Mutex::new(crate::copy_tracking::MessageCopies::load(&data_dir)),
     });
 
     // ---- seed the UI -----------------------------------------------------------
@@ -562,18 +565,65 @@ impl Core {
         crate::attach::validate_voice_message(&plaintext)
     }
 
-    async fn fan_out_text(&self, conversation: ConversationId, text: &siar_domain::MessageText) {
+    async fn fan_out_text(
+        &self,
+        conversation: ConversationId,
+        message: MessageId,
+        text: &siar_domain::MessageText,
+    ) {
         let siblings = self
             .contact_devices
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .siblings_of(conversation);
-        for sibling in siblings {
+            .siblings_with_ids(conversation);
+        let mut copies = Vec::new();
+        for (device, sibling) in siblings {
             let hidden = crate::peers::conversation_for(&sibling);
-            if let Err(e) = self.service.send_text(hidden, &sibling, text.clone()).await {
-                tracing::debug!(error = %e, "couldn’t queue a copy for a contact’s other device");
+            match self.service.send_text(hidden, &sibling, text.clone()).await {
+                Ok(copy) => copies.push((device, copy)),
+                Err(e) => {
+                    tracing::debug!(error = %e, "couldn’t queue a copy for a contact’s other device");
+                }
             }
         }
+        // Remember which copy is whose, so each device's own delivery state can be shown.
+        let mut tracked = self
+            .message_copies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        tracked.record(message, copies);
+        if let Err(e) = tracked.save(&self.data_dir) {
+            tracing::warn!(error = %e, "couldn’t save per-device delivery links");
+        }
+    }
+
+    /// Where a sent message stands on each of the contact's devices: the first device, then any
+    /// others it has. A message to a contact with one device has exactly one entry.
+    #[must_use]
+    pub fn delivery_by_device(&self, message: MessageId) -> Vec<crate::copy_tracking::DeviceDelivery> {
+        use crate::copy_tracking::DeviceDelivery;
+        let state_of = |id| {
+            self.messages
+                .get(id)
+                .ok()
+                .flatten()
+                .map(|m| m.delivery_state)
+        };
+        let mut out = Vec::new();
+        if let Some(state) = state_of(message) {
+            out.push(DeviceDelivery { device: None, state });
+        }
+        let copies = self
+            .message_copies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .copies_of(message);
+        for (device, copy) in copies {
+            if let Some(state) = state_of(copy) {
+                out.push(DeviceDelivery { device: Some(device), state });
+            }
+        }
+        out
     }
 
     fn waiting_on(&self, relay: &iroh::EndpointId) -> bool {
@@ -1020,12 +1070,31 @@ async fn delivery_poller(core: Arc<Core>) {
             continue;
         }
         let repo = core.messages.clone();
+        // Snapshot the copy links now so the blocking task needs no lock on the core.
+        let copies: Vec<Vec<(DeviceId, MessageId)>> = {
+            let tracked = core
+                .message_copies
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            pending.iter().map(|(_, id, _)| tracked.copies_of(*id)).collect()
+        };
         let changed = tokio::task::spawn_blocking(move || {
             pending
                 .into_iter()
-                .filter_map(|(c, id, current)| match repo.get(id) {
-                    Ok(Some(m)) if m.delivery_state != current => Some((c, id, m.delivery_state)),
-                    _ => None,
+                .zip(copies)
+                .filter_map(|((c, id, current), copies)| {
+                    let own = repo.get(id).ok().flatten()?.delivery_state;
+                    // Delivered once *any* of the contact's devices has it.
+                    let copy_states: Vec<DeliveryState> = copies
+                        .iter()
+                        .filter_map(|(_, copy)| repo.get(*copy).ok().flatten())
+                        .map(|m| m.delivery_state)
+                        .collect();
+                    let state = crate::copy_tracking::aggregate_state(own, &copy_states);
+                    if state != own {
+                        let _ = repo.update_delivery_state(id, state);
+                    }
+                    (state != current).then_some((c, id, state))
                 })
                 .collect::<Vec<_>>()
         })
@@ -1176,7 +1245,7 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                         // with its own outbox row (retries, delivery tracking),
                         // filed under a hidden conversation of its own so it
                         // never shows twice in this chat.
-                        core.fan_out_text(conversation, &text).await;
+                        core.fan_out_text(conversation, message_id, &text).await;
                         // This account's other devices keep a complete chat too.
                         core.sync_sent_to_linked(conversation, message_id, &text)
                             .await;
@@ -1204,6 +1273,16 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
             },
             AppCommand::LinkRevoke { device } => {
                 if let Err(why) = core.link_revoke(device).await {
+                    core.hub.notify(NoticeLevel::Warning, why);
+                }
+            }
+            AppCommand::LinkGrantApproval { device } => {
+                if let Err(why) = core.link_grant_approval(device).await {
+                    core.hub.notify(NoticeLevel::Warning, why);
+                }
+            }
+            AppCommand::LinkRevokeApproval { device } => {
+                if let Err(why) = core.link_revoke_approval(device).await {
                     core.hub.notify(NoticeLevel::Warning, why);
                 }
             }

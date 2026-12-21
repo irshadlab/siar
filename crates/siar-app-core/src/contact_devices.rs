@@ -73,6 +73,34 @@ pub fn verify_announcement(
         .map_err(|_| AnnounceError::BadCertificate)
 }
 
+/// [`verify_announcement`] for a certificate that may carry a delegation chain.
+pub fn verify_announcement_chain(
+    known_root: Option<[u8; 32]>,
+    root_public_key: [u8; 32],
+    certificate: &DeviceCertificate,
+    delegation: Option<&siar_identity_multidevice::delegation::ApprovalDelegation>,
+    ticket: &PeerTicket,
+    now_millis: u64,
+) -> Result<(), AnnounceError> {
+    if delegation.is_none() {
+        return verify_announcement(known_root, root_public_key, certificate, ticket, now_millis);
+    }
+    if known_root.is_some_and(|k| k != root_public_key) {
+        return Err(AnnounceError::RootChanged);
+    }
+    if certificate.is_expired(now_millis) {
+        return Err(AnnounceError::Expired);
+    }
+    if certificate.device_public_key != ticket.ed25519_verifying {
+        return Err(AnnounceError::TicketMismatch);
+    }
+    if crate::delegation_chain::chain_is_valid(root_public_key, certificate, delegation, &[]) {
+        Ok(())
+    } else {
+        Err(AnnounceError::BadCertificate)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sibling {
     pub device_id: DeviceId,
@@ -151,6 +179,17 @@ impl ContactDevices {
         list.len() != before
     }
 
+    /// Like [`siblings_of`](Self::siblings_of), with each device's id.
+    #[must_use]
+    pub fn siblings_with_ids(&self, contact: ConversationId) -> Vec<(DeviceId, PeerTicket)> {
+        self.siblings
+            .get(&contact)
+            .into_iter()
+            .flatten()
+            .filter_map(|s| Some((s.device_id, PeerTicket::decode(&s.ticket_text).ok()?)))
+            .collect()
+    }
+
     #[must_use]
     pub fn siblings_of(&self, contact: ConversationId) -> Vec<PeerTicket> {
         self.siblings
@@ -206,6 +245,35 @@ mod tests {
             DeviceRole::Standard.default_capabilities(),
             1,
         )
+    }
+
+    #[test]
+    fn a_delegated_announcement_verifies_and_every_tampering_is_refused() {
+        use siar_crypto::DeviceIdentity;
+        use siar_identity_multidevice::delegation::{issue_as_delegate, ApprovalDelegation};
+        let (root, now) = (RootIdentityKey::generate(), 1_000_000u64);
+        let account = AccountId::new();
+        let delegate = DeviceIdentity::generate();
+        let d = ApprovalDelegation::issue(
+            &root, account, DeviceId::new(), delegate.verifying_key().to_bytes(), 1, now, now + 10_000,
+        );
+        let t = ticket_for(7);
+        let c = issue_as_delegate(
+            |m| delegate.sign(m).to_bytes(), &d, DeviceId::new(), t.ed25519_verifying, now + 1,
+            DeviceRole::Standard.default_capabilities(), 1,
+        )
+        .unwrap();
+        let pk = root.root_public_key().0;
+        verify_announcement_chain(None, pk, &c, Some(&d), &t, now + 2).unwrap();
+        // Without its delegation a delegate-signed certificate is just a bad root signature.
+        assert_eq!(verify_announcement_chain(None, pk, &c, None, &t, now + 2), Err(AnnounceError::BadCertificate));
+        // A contact that already pinned a different root refuses.
+        assert_eq!(verify_announcement_chain(Some([1; 32]), pk, &c, Some(&d), &t, now + 2), Err(AnnounceError::RootChanged));
+        // The certificate must be for the device the ticket names.
+        assert_eq!(verify_announcement_chain(None, pk, &c, Some(&d), &ticket_for(8), now + 2), Err(AnnounceError::TicketMismatch));
+        // A delegation the account's root did not sign.
+        let other = RootIdentityKey::generate();
+        assert_eq!(verify_announcement_chain(None, other.root_public_key().0, &c, Some(&d), &t, now + 2), Err(AnnounceError::BadCertificate));
     }
 
     #[test]

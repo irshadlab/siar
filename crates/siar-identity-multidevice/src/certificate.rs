@@ -104,6 +104,33 @@ impl DeviceCertificate {
         capabilities: DeviceCapabilitySet,
         generation: u64,
     ) -> Self {
+        Self::issue_with(
+            |payload| root_key.sign(payload),
+            account_id,
+            device_id,
+            device_public_key,
+            issued_at_millis,
+            expires_at_millis,
+            capabilities,
+            generation,
+        )
+    }
+
+    /// Like [`issue`](Self::issue) but signs with any 64-byte Ed25519 signer. This is how a
+    /// *delegated* approver (see [`crate::delegation`]) issues a certificate with its own device
+    /// key; the result verifies against that device's public key, not the root's, and is only
+    /// acceptable together with a valid delegation.
+    #[allow(clippy::too_many_arguments)]
+    pub fn issue_with(
+        sign: impl FnOnce(&[u8]) -> [u8; 64],
+        account_id: AccountId,
+        device_id: DeviceId,
+        device_public_key: [u8; 32],
+        issued_at_millis: u64,
+        expires_at_millis: Option<u64>,
+        capabilities: DeviceCapabilitySet,
+        generation: u64,
+    ) -> Self {
         let payload = Self::signing_payload(
             account_id,
             device_id,
@@ -113,7 +140,7 @@ impl DeviceCertificate {
             capabilities,
             generation,
         );
-        let signature = root_key.sign(&payload).to_vec();
+        let signature = sign(&payload).to_vec();
         Self {
             account_id,
             device_id,

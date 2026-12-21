@@ -10,6 +10,7 @@
 //! * [`commands`] — the validated wire form of the commands the window sends.
 
 pub mod apply;
+pub mod auto_restart;
 pub mod client;
 pub mod commands;
 pub mod engine;
@@ -29,5 +30,6 @@ pub use client::run_remote;
 pub use commands::{WireCommand, WireCommandError};
 pub use engine::{capture, SyncServer};
 pub use restart::{restart_daemon, RestartError};
+pub use auto_restart::{auto_restart_once, AutoRestart};
 pub use server::UiSyncService;
 pub use wire::{Section, SectionKey, SectionUpdate, SyncFrame, SYNC_TOPIC};

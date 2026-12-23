@@ -175,7 +175,9 @@ pub fn decode_upload(bytes: &[u8]) -> Option<Vec<AnalyticsRecord>> {
         return None;
     }
     bytes
-        .chunks_exact(ANALYTICS_RECORD_LEN)
+        .as_chunks::<ANALYTICS_RECORD_LEN>()
+        .0
+        .iter()
         .map(|c| {
             Some(AnalyticsRecord {
                 event_type: u32::from_be_bytes(c[..4].try_into().ok()?),

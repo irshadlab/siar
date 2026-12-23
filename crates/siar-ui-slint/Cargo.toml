@@ -3,7 +3,7 @@ name = "siar-ui-slint"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
-rust-version = "1.91"
+rust-version = "1.100"
 description = "Siar desktop UI: Slint views + the siar-ui-state bridge. Depends on no networking or storage crate by design."
 build = "build.rs"
 

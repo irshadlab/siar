@@ -170,6 +170,31 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
         });
     }
 
+    // ---- message info (per-device delivery) -----------------------------------------
+    {
+        let hub = hub.clone();
+        app.on_show_message_info(move |id| {
+            let Some(message_id) = parse_id::<MessageId>(&id) else {
+                return;
+            };
+            hub.update(|s| s.message_info.open(message_id));
+            hub.dispatch(AppCommand::LoadMessageInfo { message_id });
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_hide_message_info(move || {
+            let closed = hub.update(|s| {
+                let open = s.message_info.opened();
+                s.message_info.close();
+                open
+            });
+            if let Some(message_id) = closed {
+                hub.dispatch(AppCommand::CloseMessageInfo { message_id });
+            }
+        });
+    }
+
     // ---- pairing & contacts ------------------------------------------------------
     {
         let hub = hub.clone();

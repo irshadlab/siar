@@ -44,6 +44,14 @@ export struct MessageRow {
 }
 
 // verification: 0 = not verified, 1 = verified, 2 = key changed since verified
+// One device's delivery state for the message-info panel. state-icon uses the same codes as
+// MessageRow.status-icon.
+export struct InfoRow {
+    label: string,
+    state-label: string,
+    state-icon: int,
+}
+
 export struct ContactRow {
     id: string,
     name: string,
@@ -216,4 +224,9 @@ export global AppState {
     callback set-event-filter(int);
     callback settings-changed();
     callback load-attachment(string);
+    // Message info (per-device delivery): the id is a message the user tapped the status of.
+    callback show-message-info(string);
+    callback hide-message-info();
+    in property <string> info-message-id;
+    in property <[InfoRow]> info-rows;
 }

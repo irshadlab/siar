@@ -747,3 +747,50 @@ fn restart_now_asks_the_host_once_and_comes_back_after_the_outcome() {
     // The flush moves the notice into the window and clears it from the state.
     assert!(h.app().get_notice_text().contains("didn’t stop"));
 }
+
+#[test]
+fn tapping_a_status_opens_per_device_delivery_and_closing_forgets_it() {
+    use siar_domain::{DeliveryState, MessageId};
+    use siar_ui_state::DeviceDeliveryView;
+    use slint::Model;
+    let mut h = Harness::new(1180, 760);
+    populate(&h.hub);
+    h.flush();
+    let m = MessageId::new();
+    assert_eq!(h.app().get_info_message_id(), "");
+
+    h.app().invoke_show_message_info(m.to_string().into());
+    let cmds = h.commands();
+    assert!(
+        matches!(cmds.as_slice(), [AppCommand::LoadMessageInfo { message_id }] if *message_id == m),
+        "{cmds:?}"
+    );
+
+    // The daemon answers with a row per device.
+    h.hub.update(|s| {
+        s.message_info.set(
+            m,
+            vec![
+                DeviceDeliveryView { device: None, state: DeliveryState::Delivered },
+                DeviceDeliveryView { device: Some(DeviceId::new()), state: DeliveryState::Sent },
+            ],
+        );
+    });
+    h.flush();
+    assert_eq!(h.app().get_info_message_id(), m.to_string().as_str());
+    let rows = h.app().get_info_rows();
+    assert_eq!(rows.row_count(), 2);
+    let (first, second) = (rows.row_data(0).unwrap(), rows.row_data(1).unwrap());
+    assert_eq!((first.label.as_str(), first.state_label.as_str()), ("First device", "Delivered"));
+    assert_eq!((second.label.as_str(), second.state_label.as_str()), ("Device 2", "Sent"));
+
+    h.app().invoke_hide_message_info();
+    let cmds = h.commands();
+    assert!(
+        matches!(cmds.as_slice(), [AppCommand::CloseMessageInfo { message_id }] if *message_id == m),
+        "{cmds:?}"
+    );
+    h.flush();
+    assert_eq!(h.app().get_info_message_id(), "");
+    assert_eq!(h.app().get_info_rows().row_count(), 0);
+}

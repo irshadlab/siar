@@ -16,6 +16,7 @@ pub mod commands;
 pub mod engine;
 pub mod groups;
 pub mod link;
+pub mod message_info;
 pub mod profile;
 pub mod restart;
 pub mod security;

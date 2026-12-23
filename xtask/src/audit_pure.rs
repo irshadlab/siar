@@ -271,7 +271,8 @@ fn print_report(r: &Report, verbose: bool) {
         }
     }
     if verbose {
-        for (title, v) in [("EXEMPT (Slint only)", &r.exempt)] {
+        {
+            let (title, v) = ("EXEMPT (Slint only)", &r.exempt);
             if !v.is_empty() {
                 println!("\n{title}:");
                 v.iter().for_each(|f| println!("{}", line(f)));

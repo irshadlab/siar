@@ -179,6 +179,14 @@ pub fn capture(s: &Slices) -> Vec<(SectionKey, Section)> {
         out.push((SectionKey::Preview(id), Section::Preview(dto)));
     }
 
+    // The (at most one) message whose info the window has open.
+    for (id, devices) in s.message_info.iter().take(crate::message_info::MAX_OPEN_INFOS) {
+        out.push((
+            SectionKey::MessageInfo(id),
+            Section::MessageInfo(crate::message_info::MessageInfoDto::from_views(devices)),
+        ));
+    }
+
     let mut convs: Vec<_> = s
         .timelines
         .keys()

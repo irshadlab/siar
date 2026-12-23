@@ -116,6 +116,20 @@ pub(crate) fn known_root_public_key(dir: &Path) -> Option<[u8; 32]> {
         .or_else(|| read_joined(dir).map(|j| j.root_public_key))
 }
 
+/// Point the stored ticket for `device` at `ticket` (tests only): in one process the restarted
+/// device listens on a new socket while the old core still holds the old one, which real address
+/// discovery would sort out.
+#[cfg(test)]
+pub(crate) fn refresh_sibling_ticket(dir: &Path, device: DeviceId, ticket: &str) {
+    let mut linked = load_linked(dir);
+    for l in &mut linked {
+        if l.device_id == device {
+            l.ticket = ticket.to_owned();
+        }
+    }
+    save_linked(dir, &linked).unwrap();
+}
+
 /// The account id this device joined (tests only).
 #[cfg(test)]
 pub(crate) fn joined_account_id(dir: &Path) -> Option<AccountId> {
@@ -538,6 +552,8 @@ impl Core {
             }
         }
         self.announce_removals(&[device]).await;
+        // Take it out of the groups it was added to.
+        self.remove_device_from_groups(device).await;
         // Tell the removed device itself too. If it is offline this is retried (start-up and a
         // periodic tick) until it confirms, or the notice expires.
         self.deliver_tombstones().await;
@@ -759,6 +775,14 @@ impl Core {
     // --- contacts added after linking ---------------------------------------------------
 
     /// The linked devices (this account's other devices) and how to reach them.
+    /// Like [`sibling_endpoints`](Self::sibling_endpoints), keeping the whole ticket.
+    pub(crate) fn sibling_tickets(&self) -> Vec<(DeviceId, PeerTicket)> {
+        load_linked(&self.data_dir)
+            .into_iter()
+            .filter_map(|l| Some((l.device_id, PeerTicket::decode(&l.ticket).ok()?)))
+            .collect()
+    }
+
     fn sibling_endpoints(&self) -> Vec<(DeviceId, iroh::EndpointAddr)> {
         load_linked(&self.data_dir)
             .into_iter()
@@ -1147,6 +1171,10 @@ impl Core {
             LinkMessage::ContactAdded { ticket } => self.handle_contact_added(from, ticket).await,
             LinkMessage::GrantApproval { delegation } => self.handle_grant_approval(from, &delegation),
             LinkMessage::RevokeApproval { serial } => self.handle_revoke_approval(from, serial),
+            LinkMessage::KeyPackageRequest => self.handle_key_package_request(from).await,
+            LinkMessage::OwnKeyPackage { key_package } => {
+                self.handle_own_key_package(from, key_package).await;
+            }
             LinkMessage::RevocationAck { device_id } => self.handle_revocation_ack(from, device_id),
             LinkMessage::SyncSent {
                 conversation,

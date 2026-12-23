@@ -152,8 +152,7 @@ impl MediaScheduler {
                 }
             }
             let bypass = matches!(class, Class::Control | Class::Audio);
-            loop {
-                let Some(front) = self.queues[i].front() else { break };
+            while let Some(front) = self.queues[i].front() {
                 let cost = front.bytes.len() as i64 * 1_000_000;
                 // An item bigger than the bucket (a large keyframe, a big chunk) could otherwise
                 // never be sent and would block its class forever. It is released when the bucket

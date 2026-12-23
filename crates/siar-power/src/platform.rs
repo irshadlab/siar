@@ -147,10 +147,10 @@ pub fn read_linux_sysfs(root: &Path, thresholds: ThermalThresholds) -> RawPowerR
                         battery = Some((cap, status, read_trim(&p.join("charge_type"))));
                     }
                 }
-                "Mains" | "USB" | "UPS" | "USB_C" | "USB_PD" => {
-                    if read_trim(&p.join("online")).as_deref() == Some("1") {
-                        mains_online = true;
-                    }
+                "Mains" | "USB" | "UPS" | "USB_C" | "USB_PD"
+                    if read_trim(&p.join("online")).as_deref() == Some("1") =>
+                {
+                    mains_online = true;
                 }
                 _ => {}
             }

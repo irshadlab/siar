@@ -43,6 +43,14 @@ pub enum AppCommand {
     LinkRevoke {
         device: DeviceId,
     },
+    /// Show where one sent message stands on each of the contact's devices.
+    LoadMessageInfo {
+        message_id: MessageId,
+    },
+    /// The info panel was closed.
+    CloseMessageInfo {
+        message_id: MessageId,
+    },
     /// Let a linked device approve new devices too (the account key stays on this device).
     LinkGrantApproval {
         device: DeviceId,

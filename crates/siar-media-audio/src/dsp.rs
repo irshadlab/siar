@@ -1265,7 +1265,7 @@ mod tests {
             "{frames} device frames"
         );
         assert!(
-            out.chunks_exact(2).all(|f| f[0] == f[1]),
+            out.as_chunks::<2>().0.iter().all(|f| f[0] == f[1]),
             "mono is duplicated to both channels"
         );
         assert_eq!(

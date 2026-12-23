@@ -195,8 +195,8 @@ impl Call {
                         self.sides[to].enc.request_keyframe(); // peer asked: our encoder obeys
                     } else if opened.plaintext.first() == Some(&b'N') {
                         // NACK: resend the very same sealed bytes for each requested sequence number
-                        for chunk in opened.plaintext[1..].chunks_exact(8) {
-                            let seq = u64::from_le_bytes(chunk.try_into().unwrap());
+                        for chunk in opened.plaintext[1..].as_chunks::<8>().0 {
+                            let seq = u64::from_le_bytes(*chunk);
                             if let Some(w) = self.sides[to].rtx.resend(seq) {
                                 let w = w.to_vec();
                                 self.link.send(now, 1 - to, w);

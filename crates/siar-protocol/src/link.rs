@@ -22,6 +22,8 @@ use siar_domain::{AccountId, ConversationId, DeviceId, MessageId};
 pub const MAX_LINK_CODE_BYTES: usize = 64;
 pub const MAX_LINK_NAME_BYTES: usize = 256;
 pub const MAX_LINK_CERTIFICATE_BYTES: usize = 2048;
+/// A serialized MLS key package is a few KB; this bounds what a peer can make us hold.
+pub const MAX_LINK_KEY_PACKAGE_BYTES: usize = 16 * 1024;
 pub const MAX_LINK_TICKET_BYTES: usize = 4096;
 /// Contacts an approving device may hand to the new one in one message.
 pub const MAX_LINK_CONTACTS: usize = 64;
@@ -99,6 +101,14 @@ pub enum LinkMessage {
     RevokeApproval {
         serial: u64,
     },
+    /// Between a person's own devices: "send me a key package so I can add you to my groups".
+    /// Appended last.
+    KeyPackageRequest,
+    /// The answer (and the follow-up after each group the device joins): one fresh, single-use
+    /// MLS key package. Appended last.
+    OwnKeyPackage {
+        key_package: Vec<u8>,
+    },
 }
 
 impl LinkMessage {
@@ -141,7 +151,9 @@ impl LinkMessage {
             Self::SyncSent { text, .. } => text.len() <= MAX_SYNC_TEXT_BYTES,
             Self::ContactAdded { ticket } => ticket.len() <= MAX_LINK_TICKET_BYTES,
             Self::GrantApproval { delegation } => delegation.len() <= MAX_LINK_CERTIFICATE_BYTES,
+            Self::OwnKeyPackage { key_package } => key_package.len() <= MAX_LINK_KEY_PACKAGE_BYTES,
             Self::Denied
+            | Self::KeyPackageRequest
             | Self::DeviceRemoved { .. }
             | Self::RevocationAck { .. }
             | Self::RevokeApproval { .. } => true,
@@ -232,6 +244,8 @@ mod tests {
         assert_eq!(first_byte(&ack), 7);
         assert_eq!(first_byte(&LinkMessage::GrantApproval { delegation: vec![1] }), 8);
         assert_eq!(first_byte(&LinkMessage::RevokeApproval { serial: 1 }), 9);
+        assert_eq!(first_byte(&LinkMessage::KeyPackageRequest), 10);
+        assert_eq!(first_byte(&LinkMessage::OwnKeyPackage { key_package: vec![1] }), 11);
         for m in [added, ack] {
             let bytes = postcard::to_allocvec(&m).unwrap();
             assert_eq!(postcard::from_bytes::<LinkMessage>(&bytes).unwrap(), m);

@@ -1368,6 +1368,132 @@ async fn a_forged_or_misdirected_grant_is_ignored() {
     );
 }
 
+/// `admin` creates a group and `member` joins it (the admin-adds, invitee-accepts flow).
+async fn make_group_with(admin: &Node, member: &Node, name: &str) -> siar_domain::ConversationId {
+    use base64::Engine;
+    let (acct_a, acct_m, dev_m, ticket_m, kp_m) = {
+        let a = admin.hub.read(|s| s.identity.account.unwrap());
+        let (m, d, t, k) = member.hub.read(|s| {
+            (
+                s.identity.account.unwrap(),
+                s.identity.device.unwrap(),
+                s.identity.ticket.clone(),
+                s.identity.key_package.clone(),
+            )
+        });
+        (a, m, d, t, k)
+    };
+    save_contact(admin, member, name).await;
+    let before = admin.hub.read(|s| s.groups.ordered().len());
+    admin.tx.send(AppCommand::CreateGroup { founder: acct_a }).await.unwrap();
+    wait_until("group created", || admin.hub.read(|s| s.groups.ordered().len() == before + 1)).await;
+    let conv = admin
+        .hub
+        .read(|s| s.groups.ordered().last().map(|g| g.conversation_id))
+        .unwrap();
+    admin
+        .tx
+        .send(AppCommand::AddGroupMember {
+            conversation: conv,
+            new_member: acct_m,
+            input: siar_ui_state::AddMemberInput {
+                peer_account: acct_m,
+                peer_device: dev_m,
+                peer_ticket_text: ticket_m,
+                key_package_bytes: base64::engine::general_purpose::STANDARD.decode(kp_m).unwrap(),
+            },
+        })
+        .await
+        .unwrap();
+    wait_until("invite arrives", || member.hub.read(|s| !s.pending_invites.pending().is_empty())).await;
+    member.tx.send(AppCommand::AcceptGroupInvite { conversation: conv }).await.unwrap();
+    wait_until("member joined", || member.hub.read(|s| s.groups.get(conv).is_some())).await;
+    conv
+}
+
+fn has_text(n: &Node, conv: siar_domain::ConversationId, text: &str) -> bool {
+    n.hub.read(|s| {
+        s.timelines
+            .get(&conv)
+            .is_some_and(|t| t.visible().any(|e| !e.from_me && text_of(e) == text))
+    })
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_linked_device_joins_the_groups_one_at_a_time_and_leaves_them_when_unlinked() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-groupdev-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await; // admin of two groups
+    let x = start_node(&tmp.join("x")).await; // member of group 1
+    let y = start_node(&tmp.join("y")).await; // member of group 2
+    let b = start_node(&tmp.join("b")).await; // A's second device
+    let g1 = make_group_with(&a, &x, "X").await;
+    let g2 = make_group_with(&a, &y, "Y").await;
+
+    link_devices(&a, &b, false).await;
+    // B restarts into A's account, as the window now does by itself after a join. The old
+    // process is gone in real life; here it must be shut down or both would answer as B.
+    b.core.service.shutdown().await;
+    let b = start_node(&tmp.join("b")).await;
+    assert_eq!(
+        b.hub.read(|s| s.identity.account),
+        a.hub.read(|s| s.identity.account),
+        "B is now in A's account"
+    );
+    assert!(!b.core.link_restart_needed());
+    // The old `b` core still holds the old socket in this process; give A the new address.
+    crate::link_flow::refresh_sibling_ticket(&a.core.data_dir, device_of(&b), &ticket_of(&b));
+
+    // A asks; B answers with a package; A adds it to the next group; B joins, offers a fresh
+    // package; and so on until it is in both. (The periodic tick does this; run it now.)
+    a.core.sync_group_devices().await;
+    wait_until("A spent a package on B (request/offer worked)", || {
+        a.core.groups_added_for(device_of(&b)) >= 1
+    })
+    .await;
+    wait_until("B joined the first group", || {
+        b.hub.read(|s| s.groups.get(g1).is_some() || s.groups.get(g2).is_some())
+    })
+    .await;
+    wait_until("B is in both groups", || {
+        b.hub.read(|s| s.groups.get(g1).is_some() && s.groups.get(g2).is_some())
+    })
+    .await;
+    assert_eq!(a.core.groups_added_for(device_of(&b)), 2);
+    assert!(b.hub.read(|s| s.pending_invites.pending().is_empty()), "joined without a prompt");
+
+    // Others' messages now reach B too, in both groups, and so do A's.
+    x.tx.send(AppCommand::SendGroupMessage {
+        conversation: g1,
+        text: MessageText::parse("from x".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    a.tx.send(AppCommand::SendGroupMessage {
+        conversation: g2,
+        text: MessageText::parse("from a".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    wait_until("B reads group 1 (from X)", || has_text(&b, g1, "from x")).await;
+    wait_until("B reads group 2 (from A)", || has_text(&b, g2, "from a")).await;
+    wait_until("A still reads group 1", || has_text(&a, g1, "from x")).await;
+
+    // Unlinking B takes it out of both groups; the groups carry on for everyone else.
+    a.hub.dispatch(AppCommand::LinkRevoke { device: device_of(&b) });
+    wait_until("B is removed from the groups", || a.core.groups_added_for(device_of(&b)) == 0).await;
+    x.tx.send(AppCommand::SendGroupMessage {
+        conversation: g1,
+        text: MessageText::parse("after".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    wait_until("A still reads after the removal", || has_text(&a, g1, "after")).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!has_text(&b, g1, "after"), "the removed device must not read new messages");
+}
+
 /// What the chat list shows for `conversation` on `node`, if it exists.
 fn preview_of(node: &Node, conversation: siar_domain::ConversationId) -> Option<String> {
     node.hub.read(|s| {

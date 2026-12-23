@@ -558,3 +558,64 @@ fn identity_diagnostics_devices_and_previews_sync_and_previews_can_disappear() {
         siar_ui_state::AttachmentPreview::NotRequested
     );
 }
+
+#[test]
+fn per_device_delivery_syncs_follows_updates_and_vanishes_when_closed() {
+    use siar_ui_state::DeviceDeliveryView;
+    let mut w = world();
+    let mut server = SyncServer::new(1);
+    let _ = server.diff(&w.s);
+    let (mut client, mut cur) = mirror(&server, &w.s);
+    let (m, other) = (MessageId::new(), DeviceId::new());
+    let view = |d, s| DeviceDeliveryView { device: d, state: s };
+
+    w.s.message_info.open(m);
+    w.s.message_info.set(
+        m,
+        vec![view(None, DeliveryState::Delivered), view(Some(other), DeliveryState::Sent)],
+    );
+    for f in &server.diff(&w.s) {
+        assert_eq!(apply_delta(&mut client, &mut cur, f), Verdict::Apply);
+    }
+    assert!(same(&w.s, &client));
+    assert_eq!(client.message_info.get(m).unwrap().len(), 2);
+
+    // The second device acknowledges: the window sees the change.
+    w.s.message_info.set(
+        m,
+        vec![view(None, DeliveryState::Delivered), view(Some(other), DeliveryState::Delivered)],
+    );
+    for f in &server.diff(&w.s) {
+        assert_eq!(apply_delta(&mut client, &mut cur, f), Verdict::Apply);
+    }
+    assert!(client.message_info.get(m).unwrap().iter().all(|v| v.state == DeliveryState::Delivered));
+
+    // The window's own selection survives a full resync (reconnect)...
+    client.message_info.open(m);
+    apply_snapshot(&mut client, &mut cur, &server.snapshot(&w.s)).unwrap();
+    assert_eq!(client.message_info.opened(), Some(m));
+    assert!(client.message_info.get(m).is_some(), "...and the snapshot re-supplies the data");
+
+    // Closing on the daemon removes it from the window.
+    w.s.message_info.forget(m);
+    for f in &server.diff(&w.s) {
+        assert_eq!(apply_delta(&mut client, &mut cur, f), Verdict::Apply);
+    }
+    assert!(client.message_info.get(m).is_none());
+}
+
+#[test]
+fn message_info_commands_are_wire_commands_that_round_trip() {
+    use crate::commands::WireCommand;
+    use siar_ui_state::AppCommand;
+    let m = MessageId::new();
+    for app in [
+        AppCommand::LoadMessageInfo { message_id: m },
+        AppCommand::CloseMessageInfo { message_id: m },
+    ] {
+        let wire = WireCommand::try_from(&app).expect("supported on the wire");
+        let decoded: WireCommand = decode(&encode(&wire)).unwrap();
+        let back = decoded.validate().unwrap().into_app();
+        assert_eq!(format!("{back:?}"), format!("{app:?}"));
+    }
+}

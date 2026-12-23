@@ -217,7 +217,19 @@ component MessageItem inherits Rectangle {
                 }
             }
         }
-        if root.item.status-icon > 0: StatusLine { item: root.item; }
+        if root.item.status-icon > 0: Rectangle {
+            height: status-line.preferred-height;
+            status-line := StatusLine {
+                width: parent.width;
+                item: root.item;
+            }
+            // Tapping the status of your own message shows where it stands on each device.
+            TouchArea {
+                accessible-role: button;
+                accessible-label: "Show delivery details";
+                clicked => { AppState.show-message-info(root.item.id); }
+            }
+        }
     }
 }
 
@@ -386,6 +398,65 @@ export component ChatView inherits Rectangle {
                                 clicked => { AppState.send-message(AppState.composer-draft); }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    // Per-device delivery of one message (opened by tapping a message's status).
+    if AppState.info-message-id != "": Rectangle {
+        background: #00000080;
+        TouchArea { clicked => { AppState.hide-message-info(); } }
+        Rectangle {
+            width: min(parent.width - 2 * Theme.sp-lg, 380px * Theme.ui-scale);
+            height: info-panel.preferred-height;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            background: Theme.surface-raised;
+            border-radius: Theme.radius-lg;
+            // Swallow taps on the panel so they do not dismiss it.
+            TouchArea { }
+            info-panel := VerticalLayout {
+                padding: Theme.sp-lg;
+                spacing: Theme.sp-sm;
+                Text {
+                    text: "Delivery";
+                    color: Theme.text-primary;
+                    font-size: Theme.ty-title-md;
+                    font-weight: 700;
+                }
+                for r in AppState.info-rows: HorizontalLayout {
+                    spacing: Theme.sp-md;
+                    Text {
+                        text: r.label;
+                        color: Theme.text-muted;
+                        font-size: Theme.ty-body-md;
+                        vertical-alignment: center;
+                    }
+                    Text {
+                        text: r.state-label;
+                        color: Theme.text-primary;
+                        font-size: Theme.ty-body-md;
+                        horizontal-alignment: right;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle {
+                    height: Theme.min-target;
+                    Text {
+                        text: "Close";
+                        color: Theme.action-primary;
+                        font-size: Theme.ty-body-md;
+                        font-weight: 700;
+                        horizontal-alignment: right;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        accessible-role: button;
+                        accessible-label: "Close delivery details";
+                        clicked => { AppState.hide-message-info(); }
                     }
                 }
             }

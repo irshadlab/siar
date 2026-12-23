@@ -2,7 +2,7 @@
 name = "xtask"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.100"
 publish = false
 description = "Repository automation (replaces every shell script): `cargo xtask --help`"
 
@@ -12,6 +12,6 @@ clap = { version = "4", features = ["derive"] }
 # Reads `cargo metadata` — Cargo's own tool output is JSON and cannot be
 # changed. This is the one place JSON is parsed; nothing we author is JSON.
 cargo_metadata = "0.19"
-ron = "0.10"
+ron = "0.12"
 serde = { version = "1", features = ["derive"] }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }

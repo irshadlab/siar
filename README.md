@@ -16,13 +16,19 @@
 </p>
 
 > [!NOTE]
-> ### 🛠️ PROJECT STATUS: READY FOR DEVELOPER PREVIEW
+> ### 🛠️ PROJECT STATUS: EARLY DEVELOPER PREVIEW (NOT AUDITED, NOT PRODUCTION-READY)
 >
-> * **Personal Attempt & Developer Preview:** **SIAR is my attempt to develop an offline-first, zero-infrastructure communication and autonomous routing platform that works without central servers or internet backhaul—and through continuous hard work on its progress, it is now ready for developer preview.** Currently, I (Irshad Ali) am the only one working on SIAR as an open-source initiative under Irshad Lab.
-> * **Active Core Capabilities:** SIAR provides multi-transport peer-to-peer messaging (`iroh` QUIC ALPN `messenger/msg/1`), delay-tolerant store-carry-forward routing (DTN), multi-device cryptographic identity synchronization (`siar-identity-multidevice`), and headless daemon runtimes (`siar-daemon`). Core components, CLI (`siar`), and desktop clients are being tested and refined in developer test environments.
-> * **Developer Preview Available:** SIAR developer preview packages and binaries (`siar`, `siar-daemon`, `siar-desktop`) are available for testing and evaluation across Linux, Windows, and embedded targets. The desktop GUI (`apps/desktop` with Slint) and Android client (`apps/android`) are in active development.
-> * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (`sys-arch/` and `ui-ux/`, 77 specification documents in-tree), documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
-> * **Cryptographic Audit Notice:** Because SIAR is designed for post-infrastructure and disaster-recovery environments, **independent third-party security audits and formal verifications are actively sought** before advising deployment in life-critical or high-threat models.
+> * **Personal Attempt & Early Developer Preview:** **SIAR is my attempt to build an offline-first, zero-infrastructure communication and autonomous routing platform that works without central servers or internet backhaul.** Currently, I (Irshad Ali) am the only one working on SIAR as an open-source initiative under Irshad Lab.
+> * **Honesty Legend (used throughout this document):**
+>   * **Written / Implemented:** Code exists in this repo and compiles.
+>   * **Working / Tested (in-tree):** Covered by unit, integration, or smoke tests run locally — **not** third-party audited or verified across all target hardware.
+>   * **Work in Progress / Partial:** Partly written, scaffolded, or not yet wired end-to-end (e.g., radio JNI boundaries, `siar-dtn-bundle` runtime wiring, Slint UI tabs, Android client).
+>   * **Planned / Future Design:** Describes how SIAR *would* work once built; **no implementation exists in this tree yet** (e.g., Loopix/Sphinx mixnet, Nym integration, TPM/HSM, PIR, WASM IFC plugins, iOS).
+>   * **Unverified / Design Target:** Performance or scale figures that are goals/estimates rather than independently reproduced benchmarks.
+> * **Active Core Capabilities (Written / In-Tree Tested):** Multi-transport peer-to-peer messaging over `iroh` QUIC (ALPN `messenger/msg/1`), headless daemon runtime (`siar-daemon`), thin CLI (`siar`), multi-device identity & linking (`siar-identity-multidevice`), OpenMLS group chats & opt-in 1:1 pairwise sessions (`siar-crypto-mls`), encrypted backups (`siar-backup`), remote admin (`siar-admin`), and hash-chained audit logs (`siar-runtime`). Core components are still being wired together and hardened.
+> * **Developer Preview Binaries:** Developer preview builds (`siar`, `siar-daemon`, `siar-desktop`) are intended for developer testing and evaluation. The desktop GUI (`apps/desktop` with Slint `=1.19.1`) is an early shell (Calls, Media Gallery, and Global Search tabs are stubs/unimplemented), and the Android client (`apps/android`) is in early active development.
+> * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (`sys-arch-01-33.tar.gz` and `ui-ux.tar.gz` archives), documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
+> * **Cryptographic Audit Notice:** **Neither SIAR nor all of its upstream cryptographic dependencies have been independently audited.** In `crates/siar-crypto-advanced`: `ml-dsa` 0.1 and `zkryptium` 0.8 (BBS) are unaudited; `frost-ed25519` 3.0 was audited at v0.6.0 (not 3.0); `blsful` 4.2 was audited upstream (not re-audited for the pure-Rust `rust` backend feature). **Do not use SIAR in life-critical or high-threat scenarios** until independent third-party audits and formal verification are completed.
 
 > 🏛️ **Organization Stewardship & Personal Initiative:**
 > **SIAR** is an open-source systems initiative developed and stewarded under **[Irshad Lab](https://irshadlab.org)** ([`@irshadlab`](https://github.com/irshadlab)) by Irshad Ali — focused on local-first computing, resilient peer-to-peer networking, and sovereign systems engineering.
@@ -125,9 +131,9 @@ These rules appear directly in the sys-arch specifications and govern every crat
 
 ## Specification Governance: sys-arch for Core, ui-ux for UI
 
-All engineering and implementation in SIAR strictly follows a dual-specification authority model:
-- 📐 **Core Engine, Protocols & Daemons**: Governed by **[`sys-arch/`](sys-arch/)** (50 specification documents in-tree).
-- 🎨 **Frontends, UI/UX & State Machines**: Governed by **[`ui-ux/`](ui-ux/)** (27 specification documents in-tree).
+All engineering and implementation in SIAR follows a dual-specification authority model (note: the individual `sys-arch/` and `ui-ux/` markdown files are **not checked into this working tree**; Core Specs 01–33 are archived in `sys-arch-01-33.tar.gz`, UI/UX specs in `ui-ux.tar.gz`, and active implementation records live in [`docs/implementation/`](docs/implementation/README.md)):
+- 📐 **Core Engine, Protocols & Daemons**: Governed by `sys-arch/` (archived).
+- 🎨 **Frontends, UI/UX & State Machines**: Governed by `ui-ux/` (archived).
 - 🔒 **Core Invariant**: The daemon owns all durable state; UI is strictly a decoupled client of runtime and never owns transport or crypto state.
 
 <details>
@@ -146,7 +152,7 @@ All engineering and implementation in SIAR strictly follows a dual-specification
 │     Mailboxes, Cloud Ecosystem & Resilient Ops     │   - ui-ux-11..17: Security Center, SOS & Pairing    │
 │                                                    │   - ui-ux-18..27: Tokens, Motion, A11y & Gates      │
 │ • Target Codebases:                                │ • Target Codebases:                                 │
-│   - Pure-Rust domain crates: crates/siar-* (65)    │   - apps/desktop (Slint 1.16 Native Desktop GUI)     │
+│   - Pure-Rust domain crates: crates/siar-* (65)    │   - apps/desktop (Slint 1.19.1 Native Desktop GUI)     │
 │   - apps/emergency-node (Headless Solar Daemon)    │   - apps/android (Jetpack Compose + JNI UI layer)   │
 │   - apps/cli (Interactive Terminal & Diagnostics)  │   - crates/siar-ui-state / siar-ui-slint            │
 │ • Core Invariants:                                 │ • UI Invariants:                                    │
@@ -197,13 +203,13 @@ SIAR is structured into five distinct, decoupled architectural layers ensuring c
 ```
 +---------------------------------------------------------------------------------------+
 |                                5. Applications & UI/UX                                |
-|  - apps/android (Jetpack Compose + JNI)   - apps/desktop (Slint 1.16 Native GUI Shell)|
+|  - apps/android (Jetpack Compose + JNI)   - apps/desktop (Slint 1.19.1 Native GUI Shell)|
 |  - apps/daemon (Headless Core Daemon)     - apps/emergency-node (Solar Repeater Node) |
 |  - apps/cli (siar Daemon CLI Client)      - apps/root-ceremony (siar-root FROST DKG)  |
 +---------------------------------------------------------------------------------------+
 |                       4. High-Level Services & Decoupled App Core                     |
 |  - siar-app-core (Decoupled Core Facade)  - siar-ui-model (Renderer-Free StateHub)    |
-|  - siar-ui-state (FSM State Machines)     - siar-ui-slint (Slint 1.16 View Library)   |
+|  - siar-ui-state (FSM State Machines)     - siar-ui-slint (Slint 1.19.1 View Library)   |
 |  - siar-ui-sync (Snapshot+Delta Sync)     - siar-admin (Authenticated Remote Admin)   |
 |  - siar-messaging (Message & Group Engine)- siar-calls (Realtime AV1 / Opus Sessions) |
 |  - siar-identity-multidevice (Certs, SAS) - siar-files (Blob Transfer Service)        |
@@ -249,7 +255,7 @@ Rather than hardcoding transport selection, applications publish **`DeliveryRequ
 <details>
 <summary><strong>Expand Routing Policy Engine Pipeline & Profiles</strong></summary>
 
-The platform supports all of the following physical paths simultaneously:
+The platform is **designed** to support all of the following physical paths simultaneously (currently, `iroh` QUIC over Internet/LAN is the primary working end-to-end transport; the local radio crates below are pure-logic framing or Android JNI boundaries/lifecycle reporters that still require app-level wiring and real multi-device hardware verification):
 
 ```
 Iroh QUIC (direct / relay)   Wi-Fi Direct (P2P)
@@ -297,7 +303,7 @@ Each device generates an independent Ed25519 key pair and obtains a **`DeviceCer
 - **SAS (Short Authentication String) out-of-band verification** for secure peer contact verification (60-digit numeric safety fingerprint, persistent `device=<key>` pinning, key change alerts).
 - **Per-device capability sets** — a headless relay or DTN repeater advertises only its valid forwarding capabilities.
 - **Account recovery** with encrypted key backups (`siar-backup`) and import validation before any local state is touched.
-- **Algorithm agility** — Ed25519, ML-DSA-65 hybrid composite signatures, and FROST threshold schemes are supported without breaking the identity model.
+- **Algorithm agility (designed / partially implemented)** — Ed25519 is the core identity scheme; hybrid ML-DSA-65 (`ml-dsa` 0.1, unaudited) and FROST (`frost-ed25519` 3.0) exist in `siar-crypto-advanced` as experimental/unaudited building blocks.
 
 </details>
 
@@ -329,9 +335,9 @@ Internet / LAN / BLE / Relay / DTN
 **Threat model**: any relay server, DTN carrier, public network, nearby Bluetooth peer, server database, third-party plugin, external FFI caller, stolen device, or old backup can be hostile or compromised. The design trusts only: the current unlocked local device, explicitly authorized devices, verified contacts, and explicit organization/authority keys.
 
 Required security properties:
-- **1:1 Pairwise OpenMLS with Post-Quantum Protection**: 1:1 direct sessions leverage two-member OpenMLS groups with hybrid post-quantum ciphersuite (`MLS_128_MLKEM768X25519_CHACHA20POLY1305_SHA384_MLDSA44`), alternating commit turns for DTN tolerance, and out-of-order epoch reassembly.
-- **Group Security & Roster Sync**: OpenMLS group state persists locally via `siar-storage` (`GroupService::new_persistent`). `WelcomeBundle` v2 distributes member transport addresses across joins, and `CommitBundle` applies atomic roster updates.
-- **Ingress Abuse Gate (`siar-abuse::Gate`)**: Protects the core receive loop (`siar-messaging::IngressGuard`) and headless relays (`apps/emergency-node`). Enforces a strict pipeline: cheap structural check → frame length → version check → blocklist filter → rate limiter → duplicate check → cryptographic authorization. Strangers cannot force expensive cryptographic decryptions or memory allocations.
+- **1:1 Pairwise OpenMLS with Post-Quantum Protection *(implemented, opt-in — default migration open per `ROADMAP.md`)*:** 1:1 direct sessions can upgrade to two-member OpenMLS groups (`siar-crypto-mls::pairwise`) with alternating commit turns for DTN tolerance. Migrating the default messaging path to OpenMLS pairwise is still open work.
+- **Group Security & Roster Sync *(implemented, in-tree tested)*:** OpenMLS group state persists locally via `siar-storage` (`GroupService::new_persistent`). `WelcomeBundle` v2 distributes member transport addresses across joins, and `CommitBundle` applies atomic roster updates. Note: group message history reload after restart is not yet implemented (`ROADMAP.md`).
+- **Ingress Abuse Gate (`siar-abuse::Gate`) *(implemented, limits untuned)*:** Protects the core receive loop (`siar-messaging::IngressGuard`) and headless relays (`apps/emergency-node`). Enforces a strict pipeline: cheap structural check → frame length → version check → blocklist filter → rate limiter → duplicate check → cryptographic authorization. Default production limits remain untuned for high-volume relays.
 - **End-to-end confidentiality & forward secrecy**: Ciphertext is unreadable by relays, carriers, or infrastructure operators; compromise of today's keys does not expose past messages.
 - **Metadata minimization**: Routing decisions carry no content; `RouteMetricEvent` has no peer-identity or IP fields by construction.
 
@@ -400,14 +406,16 @@ siar-call-runtime (async driver loop, CallHandle, DesktopDevices)
           └── siar-voice-message        (SVM1 container; codec-free for daemon validation)
 ```
 
-The call architecture supports:
+*Status: **Partial / in progress** — core call architecture crates and desktop codec wrappers exist in-tree; `ui-ux-07` Calls UI is still a stub, audio DSP is not yet wired into `siar-calls`, VA-API sessions are unimplemented, VideoToolbox/MediaFoundation are shells, and Android MediaCodec is untested on real device hardware.*
+
+The call architecture is **designed** to support:
 - **P2P signaling** without a signaling server — session control messages travel over the same Iroh/mesh transport as regular messages (`ALPN call/1`)
 - **Deterministic sans-I/O core** — `siar-call-core` and `siar-call-coordinator` own no sockets, cameras, or threads, enabling virtual-clock testing under simulated networks
-- **Multipath resilience** — the session survives a path change; the routing engine's `RouteChangeEvent::NewPath` triggers codec renegotiation, not call termination
-- **Hardware-first codec registry** — `siar-media-platform` tries OS-native hardware codecs first (`siar-media-vaapi` on Linux; `siar-media-videotoolbox` and `siar-media-mediafoundation` are scaffolded shells for macOS/Windows), with software AV1 (`siar-media-av1`) registered alongside
+- **Multipath resilience *(planned / not yet live-verified)*** — once wired to live routing events, the session is intended to survive a path change via codec renegotiation instead of call termination
+- **Hardware-first codec registry** — `siar-media-platform` tries OS-native hardware codecs first (`siar-media-vaapi` has driver **probe only, sessions not implemented**; `siar-media-videotoolbox` and `siar-media-mediafoundation` are **shell only**, never compiled/run on macOS/Windows), with software AV1 (`siar-media-av1` using `rav1e`/`dav1d` — `dav1d` is a C dependency) registered alongside
 - **Desktop camera capture** — `siar-media-camera` captures Linux V4L2 frames (MJPEG decoded directly to Y/Cb/Cr planes via `zune-jpeg`, resized via `fast_image_resize`) and hands back the newest frame as I420 at the encoder's exact size and rate
-- **Hardware zero-copy surfaces** on Android — `MediaCodec` decodes directly into `SurfaceTexture` without intermediate copy
-- **Pure-Rust DSP on desktop** — Opus encode/decode, acoustic echo cancellation (AEC), noise suppression (NS), automatic gain control (AGC)
+- **Android hardware codec bridge (`siar-media-android`)** — JNI boundary exists (Kotlin drives `MediaCodec` directly), **not yet verified on Snapdragon/Dimensity/Exynos/Tensor hardware**
+- **Desktop audio DSP (`siar-media-audio`)** — Opus (via `libopus` C FFI) + `cpal` I/O + DSP front-end (AEC/NS/AGC); **not yet wired into `siar-calls`, no listening test yet, Android AAudio/JNI glue not written, mobile CPU unmeasured**
 - **Crash-safe call history** — encrypted-at-rest call records are written to durable storage before the session is confirmed torn down
 
 </details>
@@ -499,13 +507,13 @@ An independent, additive **High-Anonymity Transport Plane** based on mixnet prin
 <details>
 <summary><strong>Expand Sphinx Packet Encapsulation, Anonymous Mailboxes & BBS+ Credentials</strong></summary>
 
-SIAR's physical and direct transports optimize for reachability, latency, bandwidth, reliability, and offline operation. To prevent network observers from correlating peer relationships through traffic timing and packet volume, SIAR provides high-anonymity primitives:
+SIAR's physical and direct transports optimize for reachability, latency, bandwidth, reliability, and offline operation. Here is the honest status of the anonymity primitives:
 
-- **Anonymous Single-Use Token Mailboxes**: Allows asynchronous deposit and collection of encrypted bundles at intermediary relays (`apps/emergency-node`) without disclosing sender or recipient identities (`siar send-anon` and `siar check-mailbox-anon`).
-- **Scheduled Mailbox Polling**: `siar-daemon` supports scheduled background mailbox polling (`[mailbox] relays = [...]`), power-gated by `siar-power` to defer polls under critical battery or thermal constraints.
-- **Anonymous BBS+ Zero-Knowledge Relay Passes (`siar-crypto-advanced::bbs_relay`)**: Employs IETF BBS credentials to prove relay authorization and tier access without revealing user identity or linkable tokens.
-- **Sphinx packet encapsulation**: Layered onion routing with per-hop ephemeral key agreement and randomized cover delays.
-- **Strict downgrade prevention**: Anonymity is treated as an explicit policy constraint evaluated by `siar-routing-policy`.
+- **Anonymous Single-Use Token Mailboxes *(written / in-tree)*:** Asynchronous deposit and collection of encrypted bundles at intermediary relays (`apps/emergency-node`) without disclosing sender or recipient identities (`siar send-anon` and `siar check-mailbox-anon`).
+- **Scheduled Mailbox Polling *(written / in-tree)*:** `siar-daemon` supports scheduled background mailbox polling (`[mailbox] relays = [...]`), power-gated by `siar-power` to defer polls under critical battery or thermal constraints.
+- **Anonymous BBS+ Relay Passes (`siar-crypto-advanced::bbs_relay`) *(experimental, unaudited)*:** Uses `zkryptium` 0.8 (IETF BBS draft-14). **No independent security audit of `zkryptium` was found**; treat as experimental.
+- **Sphinx packet encapsulation / Loopix Poisson mixnet / Nym integration *(planned / future design only — NOT written in this tree)*:** No Sphinx, Loopix, Poisson cover-traffic, or `nym-sdk` implementation exists in `crates/` or `apps/` yet. See the [Strategic Phased Roadmap](#strategic-phased-roadmap-technical-hardening-2026--nym-mixnet-2027) below.
+- **Strict downgrade prevention *(design rule)*:** Anonymity is intended to be treated as an explicit policy constraint evaluated by `siar-routing-policy`.
 
 </details>
 
@@ -528,7 +536,7 @@ siar/
 │   │   └── build-native.sh               # Multi-ABI cargo-ndk build automation script
 │   ├── cli/                              # Thin CLI client for siar-daemon (`siar`)
 │   ├── daemon/                           # Headless Core Daemon, IPC & Remote Admin (`siar-daemon`)
-│   ├── desktop/                          # Native Desktop GUI Shell (`siar-desktop` Slint 1.16)
+│   ├── desktop/                          # Native Desktop GUI Shell (`siar-desktop` Slint 1.19.1)
 │   ├── emergency-node/                   # Headless Emergency DTN Relay & Booster Daemon
 │   └── root-ceremony/                    # FROST Threshold Root-Key Ceremony CLI (`siar-root`)
 ├── crates/
@@ -581,7 +589,7 @@ siar/
 │   │   ├── siar-ui-model/                # Renderer-independent UI state slices (`Slices`) and StateHub
 │   │   ├── siar-ui-state/                # Framework-agnostic UI state machines & Security Center
 │   │   ├── siar-ui-sync/                 # Domain snapshot+delta sync across IPC (daemon <-> UI client)
-│   │   └── siar-ui-slint/                # Slint 1.16 UI component library, semantic Theme tokens & shell
+│   │   └── siar-ui-slint/                # Slint 1.19.1 UI component library, semantic Theme tokens & shell
 │   ├── [Realtime Media, Voice & Hardware Codecs]
 │   │   ├── siar-media-core/              # Media traits, raw video/audio buffers, sample clocks
 │   │   ├── siar-media-audio/             # Pure-Rust lock-free audio DSP (Opus, AEC, NS, AGC, <10ms latency)
@@ -621,7 +629,7 @@ siar/
 
 SIAR deploys across five primary operational topologies:
 
-- 📱 **Standalone User Applications**: Desktop GUI (`apps/desktop` Slint 1.16), Android (`apps/android` Jetpack Compose), and thin command-line client (`apps/cli` `siar`).
+- 📱 **Standalone User Applications**: Desktop GUI (`apps/desktop` Slint 1.19.1), Android (`apps/android` Jetpack Compose), and thin command-line client (`apps/cli` `siar`).
 - ⚙️ **Headless Core Daemon**: Background service daemon (`apps/daemon` `siar-daemon run|ctl|admin|unit`) hosting the decoupled core under `siar-runtime` via Unix domain socket / named pipe IPC with 55.4% reduced memory footprint.
 - 📡 **Headless Off-Grid Repeater**: Solar-powered Linux/OpenWrt store-carry-forward DTN nodes (`apps/emergency-node`) with battery/thermal awareness and ingress abuse throttling.
 - 🔑 **Root Authority & Trust Ceremony Node**: Air-gapped FROST (RFC 9591) threshold key generation and signing node (`apps/root-ceremony` `siar-root`).
@@ -635,7 +643,7 @@ SIAR deploys across five primary operational topologies:
 | App | Platform | UI Framework | Mode |
 | :--- | :--- | :--- | :--- |
 | `apps/android` | Android (minSdk 26) | Jetpack Compose + JNI bridge to Rust core | Direct Mobile Core |
-| `apps/desktop` | Linux, Windows | Slint 1.16 Native Desktop GUI (`crates/siar-ui-slint`) | Daemon Client (`siar-ui-sync`) |
+| `apps/desktop` | Linux, Windows | Slint 1.19.1 Native Desktop GUI (`crates/siar-ui-slint`) | Daemon Client (`siar-ui-sync`) |
 | `apps/cli` | Any POSIX | Command-line client (`siar`) | Daemon Client (Local IPC) |
 
 ### 2. Headless Core Daemon (`siar-daemon`)
@@ -708,12 +716,12 @@ While centralized messengers rely on servers and phone numbers, and single-trans
 SIAR is committed to complete technical transparency without marketing exaggerations. Pre-release alpha packages and binaries are now released for developer evaluation, testing, and node deployment. While the core P2P protocols, headless daemon, CLI client, and desktop application are mathematically rigorous and compile-clean, SIAR operates with specific real-world limitations during this pre-release alpha phase:
 
 ### 1. Where SIAR is in Active Development
-- **Desktop UI Shell (`apps/desktop`)**: The desktop GUI was migrated from Dioxus to Slint on October 22, 2026. While the local IPC sync protocol (`siar-ui-sync`) is functional, the user interface remains an early-stage desktop shell rather than a consumer-polished chat client.
-- **Mobile Client Ecosystem**: Android (`apps/android`) currently consists of low-level Rust-JNI bindings and CLI wrappers; there is no production Google Play release or native iOS client yet.
-- **Three Crate Reconciliations**: As documented in [`MIGRATION.md`](MIGRATION.md), three legacy duplicate subsystem implementations are still being unified:
-  1. Two device-certificate models (`siar_crypto::device_cert` vs `siar-identity-multidevice`).
-  2. Two routing engines (`siar-routing` vs `siar-routing-policy`).
-  3. Two DTN bundle models (`siar-dtn` vs `siar-dtn-bundle`).
+- **Desktop UI Shell (`apps/desktop`)**: The desktop GUI was migrated from Dioxus to **Slint (`=1.19.1`)**. While the local IPC sync protocol (`siar-ui-sync`) is functional, the user interface remains an early-stage desktop shell rather than a consumer-polished chat client. Calls (`ui-ux-07`), Media Gallery (`ui-ux-10`), and Global Search (`ui-ux-11`) are stubs/unimplemented; MLS group message history reload after restart is not yet implemented.
+- **Mobile Client Ecosystem**: Android (`apps/android`) is in early active development (JNI glue and UI work; `ui-ux-03` unstarted per [`ROADMAP.md`](ROADMAP.md)); there is no production Google Play release or native iOS client yet.
+- **Radio & Hardware Media Crates**: `siar-transport-ble` is pure-logic framing only; `siar-transport-ble-android`, `siar-transport-bluetooth-classic`, `siar-transport-wifi-direct`, and `siar-transport-wifi-aware` are thin Android JNI boundaries/lifecycle reporters without full cross-platform drivers or multi-vendor device-matrix verification. `siar-media-vaapi` only probes GPU support (sessions not implemented); `siar-media-videotoolbox` and `siar-media-mediafoundation` are shell-only stubs.
+- **Legacy Crate Reconciliations *(Resolved)*:** Per [`MIGRATION.md`](MIGRATION.md), the three previously duplicate subsystems (`siar_crypto::device_cert`, `siar-routing`, and `siar-dtn`) have **already been resolved and removed** from the workspace.
+- **Anonymity Mixnet *(Planned Only)*:** Loopix/Sphinx mixnet routing, cover traffic, and Nym integration are **design specifications only** with zero implementation code in this repository today. Only relay token mailboxes (`send-anon`/`check-mailbox-anon`) and experimental/unaudited BBS+ passes (`siar-crypto-advanced::bbs_relay`) exist in-tree.
+- **No Independent Security Audit:** Neither SIAR's codebase nor all of its upstream crypto dependencies (`ml-dsa` 0.1, `zkryptium` 0.8, `frost-ed25519` 3.0, `blsful` pure-Rust backend) have been independently audited.
 
 ### 2. Known Real-World Weaknesses & Engineering Bottlenecks
 - **Flat Process-Per-Device Scaling Limits**:
@@ -734,7 +742,7 @@ SIAR is committed to complete technical transparency without marketing exaggerat
 ## Implementation Status & Roadmap
 
 SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMAP.md`](ROADMAP.md).
-**Current Status**: **6 of 9 Tier-0 foundational core specs are spec-complete or substantially complete** (01, 02, 03, 04, 08, 09), with **Part 13 (Battery/Thermal Policy)** and **Part 16 (Daemon Runtime, Node Provisioning, Remote Admin & Durable Audit Log)** complete, **Part 28 Ingress Abuse Gate (`siar-abuse`)** and **OpenMLS 1:1 Post-Quantum Pairwise Sessions** landed, **FROST / PQ Composite / BLS / BBS+ Advanced Cryptography (`siar-crypto-advanced`, `siar-root`)** complete, **Part 33 (Encrypted Backup)** verified, and the **Daemon-Centric Architecture (`siar-daemon`, `siar-ui-sync`, `siar` CLI)** running with over **2,200+ passing tests and zero warnings** (`rustc 1.91`).
+**Current Status**: **6 of 9 Tier-0 foundational core specs are spec-complete or substantially complete** (01, 02, 03, 04, 08, 09 — with 08 and 09 still awaiting runtime coordinator wiring), **Part 13 (Battery/Thermal Policy)** and **Part 16 (Daemon Runtime, Node Provisioning, Remote Admin & Durable Audit Log)** have substantial implementations with open items tracked in [`ROADMAP.md`](ROADMAP.md), **Part 28 Ingress Abuse Gate (`siar-abuse`)** and opt-in **OpenMLS 1:1 Pairwise Sessions** are written, **FROST / PQ Composite / BLS / BBS+ (`siar-crypto-advanced`, `siar-root`)** are written (with upstream audit caveats noted above), and **Part 33 (Encrypted Backup)** is written (CLI/daemon only; GUI wizard unstarted). *Note: workspace toolchain in `Cargo.toml`/`rust-toolchain.toml` is now **`rustc 1.100.1`**, **`slint =1.19.1`**, **`stoolap 0.5.2`**, and **`iroh 1.7.0`**; older test counts below were recorded on earlier revisions (historically `rustc 1.91`) and have not all been re-run during this docs audit.*
 
 <details>
 <summary><strong>Expand Specification Maturity Matrix & Verification Notes</strong></summary>
@@ -787,11 +795,12 @@ SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMA
 │                               │   siar-app-core (59 tests)   │ domain snapshot+delta sync       │
 │  ui-ux-15 · Security Center   │ 🟡 ~183/221 (~83%)           │ RecoveryScope, RevocationCaps,   │
 │                               │   129 tests, 0 warnings      │ CompromiseResponse, contact SAS  │
-│  ui-ux-01..14, 16..27         │ 🟡 Slint Desktop Shell       │ Native Slint 1.16, Theme tokens, │
+│  ui-ux-01..14, 16..27         │ 🟡 Slint Desktop Shell       │ Native Slint 1.19.1, Theme tokens, │
 │                               │   (crates/siar-ui-slint)     │ synced groups, invites, previews │
 ├───────────────────────────────┼──────────────────────────────┼──────────────────────────────────┤
-│ Multi-Transport Layer         │ ✅ Production Hardened        │ Pooled stream multiplexer,       │
-│                               │                              │ files/1 over QUIC, multi-node e2e│
+│ Multi-Transport Layer         │ 🟡 Partial (QUIC primary)    │ Iroh QUIC + pooled multiplexer,  │
+│                               │                              │ files/1 over QUIC; radio crates  │
+│                               │                              │ are framing/JNI boundaries only  │
 └───────────────────────────────┴──────────────────────────────┴──────────────────────────────────┘
 ```
 
@@ -933,7 +942,7 @@ paru -S siar-git
 
 ## Prerequisites & Environment Setup
 
-SIAR requires **Rust 1.91.0+** and provides an automated, zero-dependency hermetic development environment via **Nix** across macOS and all Linux distributions.
+SIAR requires **Rust 1.100.1+** (pinned in [`rust-toolchain.toml`](rust-toolchain.toml); `Cargo.toml` sets `rust-version = "1.100"`) and provides a Nix development environment via **Nix** across macOS and Linux distributions.
 
 <details>
 <summary><strong>Expand Setup Instructions (Nix & Manual Toolchains)</strong></summary>
@@ -1025,7 +1034,7 @@ cargo build --workspace --release
 
 Compiled binaries land in `target/release/`:
 - `target/release/siar` (Thin CLI client for `siar-daemon`)
-- `target/release/siar-desktop` (Slint 1.16 native desktop GUI)
+- `target/release/siar-desktop` (Slint 1.19.1 native desktop GUI)
 - `target/release/siar-daemon` (Headless core runtime daemon)
 - `target/release/siar-emergency-node` (Headless DTN emergency relay)
 - `target/release/siar-root` (FROST threshold root-key ceremony CLI)
@@ -1102,7 +1111,7 @@ cd apps/android
 
 SIAR provides specialized executables tailored for interactive terminals, desktop environments, background services, emergency field repeaters, and root security ceremonies:
 - **`siar`**: Fast, thin command-line client communicating with `siar-daemon` over local IPC.
-- **`siar-desktop`**: Slint 1.16 native GUI with persistent history, contact SAS numbers, MLS groups, and encrypted backups.
+- **`siar-desktop`**: Slint 1.19.1 native GUI with persistent history, contact SAS numbers, MLS groups, and encrypted backups.
 - **`siar-daemon`**: Headless core service daemon owning durable state, local control socket (`ctl`), and remote administration (`admin`).
 - **`siar-emergency-node`**: Headless DTN store-carry-forward repeater with thermal/power monitoring and abuse filtering.
 - **`siar-root`**: Air-gapped FROST threshold ceremony CLI for decentralized account root authority.
@@ -1152,7 +1161,7 @@ siar --socket /tmp/custom.sock status    # Target specific daemon socket
 
 ### 2. Desktop Application (`siar-desktop`)
 
-`siar-desktop` is a native Slint 1.16 desktop application acting as a client to `siar-daemon` via domain-level state synchronization (`siar-ui-sync`):
+`siar-desktop` is a native Slint 1.19.1 desktop application acting as a client to `siar-daemon` via domain-level state synchronization (`siar-ui-sync`):
 
 ```bash
 # Launch GUI application (connects to daemon, or starts one if absent)
@@ -1370,6 +1379,8 @@ bash scripts/run-500-k8s-benchmark.sh
 
 ## Empirical Evaluation & Distributed Telemetry Report
 
+> *Note: The telemetry and benchmark numbers below are from **reported earlier internal test runs** (not independently audited or reproduced across diverse consumer hardware). They should be treated as developer-testbed observations rather than production SLAs.*
+
 Empirical evaluation, system benchmarks, and network telemetry collected across test deployments of multi-account, multi-device setups, the headless daemon (`siar-daemon`), desktop UI (`siar-desktop`), and emergency node (`siar-emergency-node`):
 
 - 🆔 **Multi-Device Cryptographic Invariant**: All physical devices belonging to the same user share the exact same root **`Account ID`**, while maintaining unique **`Device ID`**s and independent cryptographic seeds.
@@ -1560,7 +1571,7 @@ SIAR employs a two-tier open-source licensing model:
 │                            SIAR LICENSING MODEL                             │
 ├──────────────────────────────────────┬──────────────────────────────────────┤
 │ Core Headless Libraries (crates/*)   │ User Interfaces, Apps & Sync Crates  │
-│ - siar-crypto / siar-crypto-mls      │ - apps/desktop (Slint 1.16 GUI)      │
+│ - siar-crypto / siar-crypto-mls      │ - apps/desktop (Slint 1.19.1 GUI)      │
 │ - siar-crypto-advanced / siar-admin  │ - apps/android (Jetpack Compose UI)  │
 │ - siar-transport / siar-routing-policy│ - crates/siar-ui-state / siar-ui-sync│
 │ - siar-storage / siar-messaging      │ - crates/siar-ui-slint (Slint Views) │

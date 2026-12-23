@@ -1,8 +1,19 @@
 # SIAR — Comprehensive System Capabilities, Architectural Comparison, and Performance Evaluation
 
 > **Authoritative Technical Evaluation of the SIAR Decentralized Communication Architecture Against All Modern Communication Paradigms**  
-> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*.  
+> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*.  
 > **Protocols Evaluated:** SIAR, Signal, WhatsApp, Matrix/Element, Session, SimpleX Chat, Briar, Berty, Nostr, Tox, Cwtch, Quiet, Jami, Meshtastic, Reticulum (RNS), and Keet/Holepunch.
+
+> [!IMPORTANT]
+> ### Honesty Notice: Target Architecture vs. What Is Actually Built & Verified Today
+>
+> Comparisons in Sections 1–8 evaluate **SIAR's *target* architecture** (how SIAR is designed to behave once fully implemented) alongside established, shipping protocols. **Do not read those tables as claims that every feature is already written, benchmarked, or audited today:**
+> - **Written / In-Tree Tested (not third-party audited):** Core P2P messaging over `iroh` QUIC (`messenger/msg/1`), `siar-daemon`, `siar` CLI, `siar-ui-sync`, `siar-backup`, `siar-admin`, `siar-runtime` (hash-chained audit log, provisioning), `siar-identity-multidevice` (multi-device certs & linking), `siar-crypto-mls` (OpenMLS group + opt-in 1:1 pairwise), `siar-abuse` (limits untuned), `siar-crypto-advanced` (FROST/ML-DSA/BLS/BBS — note `ml-dsa` 0.1 & `zkryptium` 0.8 are unaudited, `frost-ed25519` 3.0 not re-audited at 3.0, `blsful` pure-Rust backend not re-audited), and relay token mailboxes (`send-anon`/`check-mailbox-anon`).
+> - **Work in Progress / Partial / Shell Only:** `siar-desktop` (early Slint `=1.19.1` shell; Calls/Gallery/Search unimplemented), `siar-dtn-bundle` (~105/192, runtime wiring open), `siar-capability` (~131/164), `siar-media-audio` (`libopus` C FFI + `cpal`, not yet wired into `siar-calls`, no listening test), `siar-media-vaapi` (probe only, sessions unimplemented), `siar-media-videotoolbox`/`siar-media-mediafoundation` (shell only), `siar-media-android` (JNI boundary, untested on device matrix), radio crates (`siar-transport-ble` pure-logic only; Wi-Fi Direct/Aware & BT Classic are thin Android JNI boundaries/lifecycle reporters), `apps/android` (`ui-ux-03` unstarted).
+> - **Planned / Not Written Yet (zero code in tree):** Loopix stratified mixnet, Sphinx onion cells, Poisson delays & cover traffic, Nym SDK embedding, Wasmtime IFC sandboxed plugins, TPM/HSM/PIR, sub-1 byte/sec acoustic SOS telemetry, multipath link bonding (Part 12), and iOS client.
+> - **Unverified / Target Metrics:** Figures such as `14–28 MB` mobile RAM, `< 45 ms` cold boot, `180–450 MB/s` Wi-Fi Direct, `< 15 ms` failover, `3–7%` CPU video, `4,800 MB/s` BLAKE3 (in-tree `blake3` enables `pure` feature, skipping AVX-512/NEON C paths), `50,000+` MLS members, and `< 1.5 ms` outbox commit are **design targets / theoretical estimates**, not verified real-device benchmarks.
+> - **Independent Security Audit:** **None completed.** Do not deploy SIAR in life-critical or high-threat environments.
+> - **Current Toolchain:** `rustc 1.100.1` (`rust-version = "1.100"`), `slint =1.19.1`, `stoolap 0.5.2`, `iroh 1.7.0`. See [Section 9](#9-honest-technical-reality-implementation-maturity-engineering-limits--real-world-failure-modes) for full limits.
 
 ---
 
@@ -93,7 +104,7 @@ Contemporary secure communication technologies diverge sharply across fine techn
 
 # 2. Master Technical Taxonomy & Comprehensive Capability Matrix
 
-The following exhaustive matrix contrasts **SIAR** against **10 representative protocols** side-by-side (with **15 other protocols** dissected individually in Section 3) across 24 distinct technical dimensions:
+The following exhaustive matrix contrasts **SIAR's *target* architecture** (not all written or verified today — see the honesty notice above and Section 9) against **10 representative protocols** side-by-side (with **15 other protocols** dissected individually in Section 3) across 24 distinct technical dimensions:
 
 | Technical Dimension | Signal | Matrix (Element) | Session (Oxen) | SimpleX Chat | Briar (Bramble) | Nostr (NIP-01/44) | Tox | Meshtastic | Reticulum (RNS) | Keet (Holepunch) | **SIAR (Architecture)** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -121,7 +132,7 @@ The following exhaustive matrix contrasts **SIAR** against **10 representative p
 | **Emergency QoS System** | ❌ None (FIFO) | ❌ None (FIFO) | ❌ None (FIFO) | ❌ None (FIFO) | ❌ None (FIFO) | ❌ None (FIFO) | ❌ None (FIFO) | ⚠️ Priority flag (No preemption)| ⚠️ Priority field | ❌ None (FIFO) | **✅ 5-Tier Preemptive Priority QoS Engine** |
 | **Mobile Idle RAM** | 95 – 180 MB | 120 – 250 MB | 85 – 160 MB | 70 – 140 MB | 140 – 320 MB (Tor daemon) | 60 – 120 MB | 50 – 110 MB | Microcontroller (< 64 KB) | Microcontroller (< 256 KB) | 80 – 160 MB | **14 – 28 MB (Bounded Rust Ring Buffers)** |
 | **Cold Engine Boot** | 850 – 1,800 ms | 1,200 – 3,500 ms | 900 – 2,200 ms | 600 – 1,400 ms | 2,500 – 6,000 ms (Tor circuit) | 400 – 1,100 ms | 450 – 1,200 ms | < 10 ms | < 20 ms | 400 – 900 ms | **< 45 ms (Native Static Rust Binary)** |
-| **Implementation Core** | Java, C++, Rust (libsignal)| Python (Synapse) / Rust / TS| C++, Kotlin, Swift | Haskell (Server) + Kotlin/Swift| Java, C, Python | JavaScript / Go / Python | C (c-toxcore) | C++ (Arduino/ESP-IDF) | Python | JavaScript / C (Node/Pear) | **100% Pure Memory-Safe Rust 2021** |
+| **Implementation Core** | Java, C++, Rust (libsignal)| Python (Synapse) / Rust / TS| C++, Kotlin, Swift | Haskell (Server) + Kotlin/Swift| Java, C, Python | JavaScript / Go / Python | C (c-toxcore) | C++ (Arduino/ESP-IDF) | Python | JavaScript / C (Node/Pear) | **Pure-Rust core (C deps in desktop/Android media adapters)** |
 
 ---
 
@@ -344,24 +355,22 @@ The following exhaustive matrix contrasts **SIAR** against **10 representative p
 
 ---
 
-### 3.16 SIAR (Survivable Identity & Autonomous Routing)
+### 3.16 SIAR (Survivable Identity & Autonomous Routing) — *Target Architecture & Current Status*
 
-* **Core Network Topology**: **Unified Post-Infrastructure Engine**. Synthesizes high-speed Iroh QUIC internet transports, autonomous local radio mesh networks (Wi-Fi Direct, Wi-Fi Aware NAN, BLE L2CAP), delay-tolerant store-carry-forward data mules, and a global Loopix mixnet into a single pure-Rust runtime.
-* **Wire Framing & Serialization**: **Postcard** binary serialization (LEB128 varints, zero-allocation decoding, CRC32-C frame checksums).
-* **Cryptographic Primitives**:
-  * **1:1 Sessions**: Hybrid X25519 + ML-KEM-768 (Kyber) Post-Quantum Key Encapsulation.
-  * **Group Ratchet**: **IETF MLS (RFC 9420) Tree-KEM** scaling at $\mathcal{O}(\log N)$.
-  * **Symmetric Encryption**: ChaCha20-Poly1305 and AES-256-GCM.
-  * **Hashing**: SIMD-accelerated BLAKE3 tree-hashing operating at up to 4,800 MB/s.
-* **Identity Architecture**: **3-Tier Sovereign Hierarchy**:
-  $$\text{Root Master (Ed25519)} \xrightarrow{\text{Signs}} \text{Device Cert (Ed25519)} \xrightarrow{\text{Derives}} \text{Ephemeral Session (X25519)}$$
-  Zero dependency on phone numbers, email, or central directories. Device pairing authenticated via **Zero-Trust SAS (QR/NFC)**. Stolen devices are instantly revoked across the mesh via signed tombstone certificates.
-* **Multipath Link Bonding**: Dynamically stripes large payloads across multiple active interfaces simultaneously (5G + Wi-Fi + Wi-Fi Direct), executing **< 15ms failover** via QUIC connection migration.
-* **Offline & DTN Mechanics**: **Binary Spray-and-Wait**, **PRoPHET probabilistic forwarding**, and **Epidemic SOS flooding**. Physical walking/driving nodes act as authenticated data mules across air-gapped zones.
-* **Traffic Analysis & Metadata**: **Loopix Stratified Mixnet** (`sys-arch/34`) with normalized Sphinx onion cells, Poisson mixing delays ($\Delta t \sim \text{Poisson}(\lambda)$), and continuous loop cover traffic to defeat Global Passive Adversaries (ISPs, state actors).
-* **Media Architecture**: **Part 29 sans-I/O call stack** (`siar-call-core`, `siar-call-coordinator`, `siar-call-io` over QUIC `ALPN call/1`, `siar-call-runtime`), **Android Direct Hardware Surfaces** (`siar-media-android`, 0 CPU buffer copies), **desktop V4L2 camera capture** (`siar-media-camera`, MJPEG → I420), **hardware-first codec registry** (`siar-media-platform`, Linux VA-API via patched `cros-libva 0.0.13`, plus `siar-media-av1`), and **Pure-Rust Lock-Free Audio DSP** (`siar-media-audio`).
-* **Life-Safety & Emergency QoS**: Dedicated 5-tier preemptive emergency QoS engine. P0 Life-Safety SOS packets immediately preempt background queues and broadcast over constrained sub-1 byte/second acoustic or BLE radio channels.
-* **Memory Safety & Performance**: 100% memory-safe Rust 2021 core. Mobile idle memory **14–28 MB RAM**; cold boot latency **< 45 ms**; local Wi-Fi Direct file transfers at **180–450 MB/s**.
+* **Core Network Topology**: **Unified Post-Infrastructure Design** — *currently*, `iroh` QUIC over Internet/LAN is the primary working end-to-end transport; local radio crates are pure-logic framing (`siar-transport-ble`) or thin Android JNI boundaries/lifecycle reporters; Loopix/Nym mixnet is **planned only** (zero code in tree).
+* **Wire Framing & Serialization *(written)***: **Postcard** binary serialization (LEB128 varints, CRC32-C frame checksums).
+* **Cryptographic Primitives *(written; not independently audited)***:
+  * **1:1 Sessions**: Static/device session by default; opt-in 1:1 pairwise OpenMLS (`siar-crypto-mls::pairwise`, default migration still open per `ROADMAP.md`).
+  * **Group Ratchet**: **IETF MLS (RFC 9420) Tree-KEM** via `openmls` (`siar-crypto-mls`).
+  * **Symmetric Encryption**: ChaCha20-Poly1305.
+  * **Hashing**: BLAKE3 (`blake3` built with `pure` feature in `Cargo.toml`, skipping AVX-512/NEON C paths).
+* **Identity Architecture *(written)***: **3-Tier Sovereign Hierarchy** (`Root Master Ed25519 → Device Cert Ed25519 → Ephemeral Session X25519`). Device linking and SAS pairing exist in `siar-identity-multidevice`.
+* **Multipath Link Bonding *(planned — Part 12)***: Dynamic multi-link striping and `< 15 ms` failover are design goals, not yet implemented or benchmarked.
+* **Offline & DTN Mechanics *(partial)***: `siar-dtn-bundle` implements ~105/192 spec sections (Spray-and-Wait, encounter session, gates), not yet wired into live transport/daemon runtime (`ROADMAP.md`).
+* **Traffic Analysis & Metadata *(planned except mailboxes)***: Only anonymous token mailboxes (`send-anon`/`check-mailbox-anon`) and experimental/unaudited BBS+ passes (`siar-crypto-advanced::bbs_relay`) exist today. **Loopix mixnet, Sphinx cells, Poisson delays, and cover traffic are planned design specs with zero code in tree.**
+* **Media Architecture *(partial / mostly stubs)***: Part 29 sans-I/O call crates (`siar-call-*`) and desktop V4L2 camera capture (`siar-media-camera`) exist; `siar-media-audio` uses `libopus` C FFI + `cpal` (not wired into `siar-calls`, no listening test); `siar-media-vaapi` is probe-only (sessions unimplemented); `siar-media-videotoolbox` & `siar-media-mediafoundation` are shell-only; `siar-media-android` is untested on real hardware.
+* **Life-Safety & Emergency QoS *(partial)***: `siar-emergency` and `siar-emergency-service` crates exist; sub-1 byte/sec acoustic SOS telemetry is **planned only**.
+* **Performance Targets *(unverified except noted testbed runs)***: Target numbers (`14–28 MB` mobile RAM, `< 45 ms` cold boot, `180–450 MB/s` Wi-Fi Direct) are **unverified design goals**, not real-device benchmarks. Reported internal desktop/daemon profiling observed `~82.9 MB VmRSS` (`siar-daemon`) and `~186.0 MB VmRSS` (`siar-desktop`).
 
 ---
 
@@ -491,7 +500,7 @@ Global Passive Adversary (GPA) Traffic Analysis Resistance:
 └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-SIAR implements the **Loopix mixnet protocol** (`sys-arch/34`):
+SIAR's **planned** design specifies the **Loopix mixnet protocol** (`sys-arch/34`) — **no Sphinx, Loopix, Poisson delay, or cover-traffic code exists in this repository yet**:
 1. **Sphinx Onion Encapsulation**: All packets are padded to a constant normalized length ($L=1024$ or $2048$ bytes). Intermediate nodes cannot distinguish packets by size.
 2. **Exponential Mixing Delays (Poisson Process)**: Mix nodes hold packets for independent durations drawn from an exponential distribution:
    $$\Delta t \sim \text{Exp}(\lambda)$$
@@ -569,13 +578,15 @@ Standard messengers queue messages in First-In-First-Out (FIFO) buffers. Under h
 
 # 5. Quantitative Benchmark & Performance Profiles
 
-The following quantitative measurements summarize SIAR's performance against representative platforms across all paradigms:
+> *Note: In this table, SIAR's numbers are **design targets / unverified estimates**, except for the `siar-daemon` (`~83 MB`) and `siar-desktop` (`~186 MB`) RSS figures which came from an earlier internal Linux test run (not independently reproduced across hardware).*
+
+The following table compares SIAR's **target** performance profile against representative platforms across all paradigms:
 
 | Performance Benchmark Metric | Signal (Cloud Silo) | Matrix (Federation) | Session (Onion Swarm) | Briar (Tor Mesh) | Meshtastic (LoRa) | Keet (Internet P2P) | **SIAR (Post-Infrastructure)** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Cold Boot Startup Latency** | 1,100 ms | 2,400 ms | 1,200 ms | 3,800 ms | < 10 ms | 650 ms | **< 45 ms** |
 | **Idle Memory Footprint (Mobile)** | ~110 MB | ~180 MB | ~120 MB | ~220 MB | < 64 KB | ~110 MB | **14 – 28 MB** |
-| **Idle Memory Footprint (Desktop)**| ~550 MB (Electron) | ~420 MB (Electron) | ~320 MB (Electron) | N/A | N/A | ~240 MB | **~83 MB (`siar-daemon`) / ~186 MB (`siar-desktop` Slint 1.16)** |
+| **Idle Memory Footprint (Desktop)**| ~550 MB (Electron) | ~420 MB (Electron) | ~320 MB (Electron) | N/A | N/A | ~240 MB | **~83 MB (`siar-daemon`) / ~186 MB (`siar-desktop` Slint 1.19.1)** *(internal run)* |
 | **Cryptographic Hashing Rate** | 350 MB/s (SHA-256) | 350 MB/s (SHA-256) | 650 MB/s (BLAKE2b) | 350 MB/s (SHA-256) | N/A | 650 MB/s (BLAKE2b) | **4,800 MB/s (BLAKE3 SIMD)** |
 | **Local 1GB File Transfer Speed** | 6.5 MB/s (WAN) | 8.2 MB/s (WAN) | 4.5 MB/s (WAN) | 0.15 MB/s (Tor) | N/A (LoRa MTU) | 140 MB/s (Direct UDP)| **180 – 450 MB/s (Wi-Fi Direct)**|
 | **Real-Time Audio DSP Latency** | 35 ms (WebRTC) | 40 ms (WebRTC) | 45 ms (WebRTC) | N/A | N/A | 30 ms (WebRTC) | **< 10 ms (Lock-Free DSP)** |
@@ -678,15 +689,16 @@ To ensure absolute engineering transparency and prevent overpromising, this sect
 
 ## 9.1 Where SIAR is in Active Development (Not Production Finished)
 1. **Desktop GUI Shell (`apps/desktop`)**:
-   - The desktop client was migrated from Dioxus to **Slint 1.16.1** (`crates/siar-ui-slint`) on October 22, 2026. While the local IPC sync protocol (`siar-ui-sync`) and windowing scaffolding operate, the UI is an early-stage desktop shell rather than a consumer-polished chat application. The workspace now comprises **65 domain crates** and **6 application binaries**.
+   - The desktop client was migrated from Dioxus to **Slint `=1.19.1`** (`crates/siar-ui-slint`). While the local IPC sync protocol (`siar-ui-sync`) and windowing scaffolding operate, the UI is an early-stage desktop shell rather than a consumer-polished chat application (Calls, Media Gallery, and Global Search tabs are stubs/unimplemented; MLS group message history reload after restart is not yet built). The workspace comprises **65 domain crates** and **6 application binaries**.
 2. **Mobile Client Layer (`apps/android`)**:
-   - The Android implementation currently consists of native Rust-JNI glue and CLI binaries. It lacks a consumer APK on app stores, automated QR camera pairing, and deep OS battery integration.
+   - The Android implementation is in early active development (`ui-ux-03` unstarted per [`ROADMAP.md`](ROADMAP.md)). It lacks a consumer APK on app stores, automated QR camera pairing, deep OS battery integration, and real multi-vendor MediaCodec hardware verification.
    - **No iOS Support**: There is currently no Apple iOS client. Apple's sandboxing rules forbid background BLE mesh scanning and Wi-Fi Direct promiscuous routing without proprietary enterprise entitlements.
-3. **Three Architectural Crate Reconciliations (`MIGRATION.md`)**:
-   - Three duplicate subsystems remain to be fully unified across the workspace:
-     - Two device-certificate models: `siar_crypto::device_cert` vs `siar-identity-multidevice`.
-     - Two routing engines: `siar-routing` vs `siar-routing-policy`.
-     - Two DTN bundle models: `siar-dtn` vs `siar-dtn-bundle`.
+3. **Legacy Crate Reconciliations *(Already Resolved)***:
+   - Per [`MIGRATION.md`](MIGRATION.md), the three previously duplicate subsystems (`siar_crypto::device_cert`, `siar-routing`, and `siar-dtn`) have **already been resolved and deleted** from the workspace.
+4. **Planned / Unimplemented Subsystems (Zero Code In Tree)**:
+   - Loopix/Sphinx mixnet, Poisson delays, cover traffic, Nym SDK embedding, TPM 2.0 measured boot, HSM signing, PIR search, differential privacy telemetry, physical tamper zeroization, Wasmtime IFC plugins, stable C-ABI FFI (`crates/siar-ffi`), and multipath link bonding (Part 12) are **future design specifications only**.
+5. **Cryptographic Audit Status**:
+   - **No independent third-party audit of SIAR exists.** In `crates/siar-crypto-advanced`: `ml-dsa` 0.1 and `zkryptium` 0.8 (BBS) are unaudited; `frost-ed25519` 3.0 was audited at v0.6.0 (not 3.0); `blsful` 4.2 was audited upstream (not re-audited for the pure-Rust `rust` backend feature).
 
 ## 9.2 Real-World Engineering Bottlenecks & Failure Modes
 1. **The Flat Process-Per-Device Scaling Limit**:

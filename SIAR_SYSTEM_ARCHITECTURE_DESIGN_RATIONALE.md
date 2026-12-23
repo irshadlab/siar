@@ -1,8 +1,18 @@
 # SIAR: System Architecture Master Rationale & Engineering Synthesis
 
-> **Authoritative Companion to `sys-arch/`** *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*  
+> **Authoritative Companion to `sys-arch/`** *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*  
 > **Complements:** [`spec-order.md`](spec-order.md), [`ROADMAP.md`](ROADMAP.md), [`README.md`](README.md), and [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).  
 > **Corpus Scope:** Full 176-spec design corpus (Parts 01–33, UI-UX 01–27, and Parts 34–150; 514,448 lines, 875,254 words). *(Note: individual `sys-arch/` markdown files are not checked into this working tree.)*
+
+> [!IMPORTANT]
+> ### Honesty & Implementation Status Notice (Design Rationale ≠ All Written Today)
+>
+> This document explains **why** SIAR's architecture is designed the way it is — including long-term "North Star" designs. Many sections below describe how SIAR *would* work or behave *after* being written, **not** what is currently implemented, verified, or audited in this repository:
+> - **Implemented / In-Tree Tested (not third-party audited):** Core domain/protocol/routing/storage crates (65 crates, 6 apps, 70 docs in `docs/implementation/`), `siar-daemon`, `siar` CLI, `siar-ui-sync`, `siar-backup`, `siar-admin`, `siar-abuse` (limits untuned), OpenMLS group + opt-in 1:1 pairwise (`siar-crypto-mls`), `siar-crypto-advanced` (FROST/hybrid ML-DSA/BLS/BBS — note `ml-dsa` 0.1 & `zkryptium` 0.8 are unaudited, `frost-ed25519` 3.0 not re-audited at 3.0, `blsful` not re-audited for pure-Rust `rust` backend).
+> - **Work in Progress / Partial / Shell Only:** `siar-desktop` (early Slint `=1.19.1` shell; Calls/Gallery/Search unimplemented), `siar-dtn-bundle` (~105/192, runtime wiring open), `siar-capability` (~131/164), `siar-media-audio` (uses `libopus` C FFI + `cpal`, not yet wired into `siar-calls`, no listening test), `siar-media-vaapi` (probe only, sessions unimplemented), `siar-media-videotoolbox` & `siar-media-mediafoundation` (shell only), `siar-media-android` (JNI boundary, untested on device matrix), radio crates (`siar-transport-ble` pure-logic only; Wi-Fi Direct/Aware & BT Classic are thin Android JNI boundaries/lifecycle reporters), `apps/android` (early active development).
+> - **Planned / Future Design Only (zero code in tree today):** Loopix stratified mixnet, Sphinx onion cells, Poisson delays & cover traffic, Nym SDK integration, decoupled anonymous rendezvous, TPM 2.0 measured boot, HSM signing ceremonies, PIR search, differential privacy telemetry, physical rack tamper zeroization, engineering traceability knowledge graph, Wasmtime plugins with IFC, stable C-ABI FFI (`crates/siar-ffi`), iOS client, and multipath link bonding (Part 12).
+> - **Current Workspace Toolchain:** `rustc 1.100.1` (`rust-version = "1.100"`), `slint =1.19.1`, `stoolap 0.5.2`, `iroh 1.7.0`, `blake3` with `pure` feature (no AVX-512 / aarch64 NEON C path). Performance numbers in this document (e.g., `~4,800 MB/s`, `< 15 ms`, `< 45 ms`, `300 MB/s`) are **design targets / theoretical estimates**, not independently benchmarked measurements of this codebase.
+> - **Legacy Crate Reconciliations:** Per [`MIGRATION.md`](MIGRATION.md), the three earlier duplicate subsystems (`siar-routing`, `siar-dtn`, `siar_crypto::device_cert`) are **already resolved and deleted**.
 
 ---
 
@@ -43,7 +53,7 @@
   - [3.17 SRE Resilience, Physical Tamper Zeroization & Load-Shedding (Specs 109–121)](#317-sre-resilience-physical-tamper-zeroization--load-shedding-specs-109121)
   - [3.18 Engineering Traceability Knowledge Graph & Evidence Archive (Specs 122–126)](#318-engineering-traceability-knowledge-graph--evidence-archive-specs-122126)
   - [3.19 Sandboxed WebAssembly Plugins & Information Flow Control (Specs 134–146)](#319-sandboxed-webassembly-plugins--information-flow-control-specs-134146)
-  - [3.20 Cross-Platform UI Architecture: Slint 1.16, Compose & `siar-ui-state`](#320-cross-platform-ui-architecture-slint-116-compose--siar-ui-state)
+  - [3.20 Cross-Platform UI Architecture: Slint 1.19.1, Compose & `siar-ui-state`](#320-cross-platform-ui-architecture-slint-116-compose--siar-ui-state)
 - [PART 4: Master Architecture Dependency Graph & Compile-Time Verifications](#part-4-master-architecture-dependency-graph--compile-time-verifications)
 
 ---
@@ -66,7 +76,7 @@ sys-arch/ (176 Specifications · 514k+ lines)
 ├── 2. UI/UX & Cross-Platform Shells (Parts ui-ux-01 – ui-ux-27)
 │      72,610 lines · 27 Specs
 │      Execution: Parallel vertical slices with backend engines (Milestones 3, 4, 5).
-│      Focus: Slint 1.16 desktop shells (migrated from Dioxus), Android Compose shells,
+│      Focus: Slint 1.19.1 desktop shells (migrated from Dioxus), Android Compose shells,
 │      design tokens, virtualized message lists, composer, call surfaces, pairing, security center.
 │
 └── 3. The Anonymous Network & Cloud Operating Ecosystem (Parts 34 – 150)
@@ -368,7 +378,7 @@ A user sending a message during an unexpected power cut, battery drop, or kernel
 | **SQLite (via `rusqlite`)** | WAL journal | 🔴 Requires `clang`/`gcc` C toolchain | Rich SQL | 8 – 24 MB | 🔴 **Rejected**: Heavy C-toolchain dependency violates hermetic build invariant. |
 | **Sled (Embedded KV)** | Log-Structured Merge | Pure Rust | Key-Value only | 12 – 40 MB | 🟡 **Rejected**: Incomplete ACID transactions; historical corruption bugs. |
 | **redb / fjall (Embedded KV)** | Copy-On-Write B-Tree / LSM | Pure Rust | Key-Value only | 2 – 8 MB | 🟢 **Adopted for Mailboxes**: Ideal for blind key-value envelopes. |
-| **Stoolap (Pure-Rust Embedded SQL)** | **ACID WAL + Micro-transactions** | **Pure Rust (`stoolap 0.4.2`)** | **Relational SQL queries** | **< 4 MB** | 🟢 **Adopted for Engine**: Hermetic compilation, zero C-FFI, relational schema (blobs base64-encoded via `blob_codec.rs`). |
+| **Stoolap (Pure-Rust Embedded SQL)** | **ACID WAL + Micro-transactions** | **Pure Rust (`stoolap 0.5.2`)** | **Relational SQL queries** | **< 4 MB** *(design target)* | 🟢 **Adopted for Engine**: Hermetic compilation, zero C-FFI, relational schema (blobs base64-encoded via `blob_codec.rs`). |
 
 #### Architectural Decision
 Messages are processed through a **Transactional Outbox & Append-Only Event Log** with causal gap detection (`siar-storage`). A message enters `OutboxState::Pending` inside an atomic transaction before any radio transmission is attempted.
@@ -396,7 +406,7 @@ Transferring large media (100MB–4GB video, emergency maps, drone reconnaissanc
 | **HTTP / S3 Upload** | Location-based URI | Range headers (Manual) | ❌ None (Client-to-cloud) | ~350 MB/s (SHA-256) | 🔴 **Rejected**: Fragile cloud silo. |
 | **BitTorrent (v1)** | SHA-1 InfoHash | 256KB – 4MB piece | Peer swarm | ~450 MB/s (SHA-1 broken) | 🔴 **Rejected**: Deprecated crypto, high protocol overhead. |
 | **IPFS / UnixFS (Bitswap)**| CID (SHA-256 / Multihash) | 256KB block | Swarm DHT | ~350 MB/s | 🔴 **Rejected**: Excessive DHT resolution latency over ad-hoc radios. |
-| **SIAR BLAKE3 Merkle-DAG** | **BLAKE3 Root Hash** | **64KB – 1MB Leaf Chunks** | **Local Swarm Striping** | **~4,800 MB/s (SIMD AVX-512)** | 🟢 **Adopted**: 10x faster hashing, instant resume, verified leaf caching. |
+| **SIAR BLAKE3 Merkle-DAG** | **BLAKE3 Root Hash** | **64KB – 1MB Leaf Chunks** | **Local Swarm Striping** | **Up to ~4,800 MB/s (design ref; `blake3` built with `pure` feature in-tree)** | 🟢 **Adopted**: Fast tree hashing, instant resume, verified leaf caching. |
 
 #### Architectural Decision
 Files are chunked into a **BLAKE3 Merkle Tree** (`siar-blob-manifest`). Intermediate tree nodes allow recipients to verify chunk integrity immediately upon receipt without downloading the remainder of the file:
@@ -511,9 +521,9 @@ SIAR Zero-Copy Pipeline (0 CPU Buffer Copies):
 ```
 
 * **Part 29 Sans-I/O Call Architecture (`siar-call-*`)**: Call logic is split cleanly into `siar-call-protocol` (`call/1` bounded wire framing), `siar-call-core` (deterministic I/O-free state machine), `siar-call-security` (signed ephemeral-DH handshake, per-stream keys, encrypted history), `siar-call-adapters` (`TrustedAccountStore` directory bridge), `siar-call-coordinator` (sans-I/O queue coordinator), `siar-call-io` (`IrohCallLink` over QUIC ALPN `call/1`), `siar-call-runtime` (async `DesktopDevices` runner), and `siar-call-platform` (OS call UI/audio session bridge).
-* **Pure-Rust Lock-Free Audio DSP (`siar-media-audio`)**: Jitter buffering, acoustic drift resampling, and DC-offset removal execute on dedicated real-time audio threads without heap allocations (`malloc`/`free`) in the hot path, targeting sub-10ms latency. Codec-free `SVM1` voice-message containers live separately in `siar-voice-message` so daemons never link audio codecs.
-* **Desktop Camera & Hardware Codec Registry**: `siar-media-camera` captures Linux V4L2 mmap frames (MJPEG decoded directly to Y/Cb/Cr planes via `zune-jpeg`, resized via `fast_image_resize` to I420). `siar-media-platform` builds a hardware-first `CodecBackend` registry (`siar-media-vaapi` via patched `cros-libva 0.0.13` on Linux; `siar-media-videotoolbox` and `siar-media-mediafoundation` are scaffolded shells), alongside software AV1 (`siar-media-av1`, with `dav1d` frame-delay threading disabled).
-* **Native Hardware Surfaces (`siar-media-android`)**: Decoded video frames render directly to native Android `SurfaceView` hardware overlays with zero user-space memory copies.
+* **Audio DSP & Opus (`siar-media-audio`) *(implemented front-end, NOT yet wired into `siar-calls`)*:** Uses `libopus` (C FFI) for Opus encode/decode and `cpal` for device I/O, plus DSP front-end modules (resampling via `rubato`, AEC/AGC via `sonora`, provisional RNNoise NS). No listening test yet; Android AAudio/JNI glue not written; mobile CPU unmeasured. Codec-free `SVM1` voice-message containers live separately in `siar-voice-message` so daemons never link audio codecs.
+* **Desktop Camera & Hardware Codec Registry *(partial / mostly stubs)*:** `siar-media-camera` captures Linux V4L2 mmap frames (MJPEG decoded directly to Y/Cb/Cr planes via `zune-jpeg`, resized via `fast_image_resize` to I420). `siar-media-platform` builds a hardware-first `CodecBackend` registry (`siar-media-vaapi` has **driver probe only — sessions NOT implemented**, advertises nothing; `siar-media-videotoolbox` and `siar-media-mediafoundation` are **shell only**), alongside software AV1 (`siar-media-av1` using `rav1e`/`dav1d` — `dav1d` is a C dependency).
+* **Android Hardware Surfaces (`siar-media-android`) *(JNI boundary written, untested on hardware)*:** Kotlin drives `MediaCodec` and calls into Rust. Device-matrix testing on real Snapdragon/Dimensity/Exynos/Tensor hardware has **not** been done yet.
 
 ---
 
@@ -552,8 +562,8 @@ Tor was designed for low-latency interactive web browsing. Because Tor does not 
 | **I2P Garlic Routing** | Variable length bundles | Minimal client delay | Negligible | 🟡 Moderate (Better than Tor, vulnerable to GPA) |
 | **Loopix Stratified Mixnet** | **Normalized Sphinx Cells** | **Poisson-distributed delays** | **Independent $\text{Exp}(\lambda)$ delays** | 🟢 **Proven resistance against Global Passive Adversary** |
 
-#### Architectural Decision
-For high-threat communications across public networks, SIAR utilizes the **Loopix mixnet architecture** (`sys-arch/34`). Messages are packed into Sphinx onion cells. Each mix node delays the packet by an independently drawn exponential duration (matching a Poisson mixing process):
+#### Architectural Decision *(Planned / Future Design — No Implementation In Tree Today)*
+For high-threat communications across public networks, SIAR's **planned** design uses the **Loopix mixnet architecture** (`sys-arch/34`). Once built, messages would be packed into Sphinx onion cells, and each mix node would delay the packet by an independently drawn exponential duration (matching a Poisson mixing process):
 $$\Delta t \sim \text{Exp}(\lambda)$$
 Continuous Poisson cover traffic (dummy loops sent to oneself) makes it mathematically impossible for an ISP or intelligence service to distinguish whether a user is actively sending messages or idling.
 
@@ -564,8 +574,8 @@ Continuous Poisson cover traffic (dummy loops sent to oneself) makes it mathemat
 #### The Problem
 Routing 100MB video attachments or real-time voice calls directly through a Poisson-delayed mixnet causes massive buffer congestion and unusable call latency.
 
-#### Architectural Decision
-SIAR implements **Decoupled Anonymous Rendezvous Points** (Spec 40):
+#### Architectural Decision *(Planned / Future Design — No Implementation In Tree Today)*
+SIAR's **planned** design specifies **Decoupled Anonymous Rendezvous Points** (Spec 40):
 1. The sender encrypts the large file with a random symmetric key $K$.
 2. The encrypted ciphertext is deposited at an untrusted, anonymous high-bandwidth rendezvous store.
 3. The sender transmits only a 128-byte retrieval ticket (containing the storage token and $K$) through the Loopix mixnet.
@@ -578,8 +588,8 @@ SIAR implements **Decoupled Anonymous Rendezvous Points** (Spec 40):
 #### The Problem
 Cloud-hosted server nodes are vulnerable to hypervisor-level inspection, cold-boot attacks, and unauthenticated firmware tampering by datacenter staff.
 
-#### Architectural Decision
-Every SIAR server node must pass **Hardware Root-of-Trust Attestation** before joining the active network:
+#### Architectural Decision *(Planned / Future Design — No Implementation In Tree Today)*
+In the long-term infrastructure design, server nodes would pass **Hardware Root-of-Trust Attestation** before joining the active network:
 * **TPM 2.0 Measured Boot (Spec 71)**: The server's BIOS, bootloader, kernel, and SIAR daemon binary hashes are measured into TPM Platform Configuration Registers (PCRs). The cluster authority rejects nodes whose PCR measurements deviate from the cryptographic release manifest.
 * **HSM Signing Ceremonies (Spec 72)**: Master directory authority signing keys reside inside FIPS 140-3 Level 3 Hardware Security Modules and cannot be exported into RAM.
 
@@ -590,9 +600,9 @@ Every SIAR server node must pass **Hardware Root-of-Trust Attestation** before j
 #### The Problem
 Searching a global directory or querying user public keys reveals the querier's social connections and interests to the server. Similarly, collecting server telemetry can deanonymize individual users.
 
-#### Architectural Decision
-* **Private Information Retrieval (PIR) Search (Spec 91)**: Clients query public key records using sublinear cryptographic PIR schemes. The server computes linear combinations across encrypted query vectors, returning the requested public key without discovering which record was fetched.
-* **Differential Privacy Telemetry (Spec 92)**: Cluster health metrics are collected with Laplace/Gaussian noise injection satisfying $(\epsilon, \delta)$-differential privacy bounds, preventing statistical reconstruction of user activity.
+#### Architectural Decision *(Planned / Future Design — No Implementation In Tree Today)*
+* **Private Information Retrieval (PIR) Search (Spec 91)**: Clients would query public key records using sublinear cryptographic PIR schemes. The server would compute linear combinations across encrypted query vectors, returning the requested public key without discovering which record was fetched.
+* **Differential Privacy Telemetry (Spec 92)**: Cluster health metrics would be collected with Laplace/Gaussian noise injection satisfying $(\epsilon, \delta)$-differential privacy bounds, preventing statistical reconstruction of user activity.
 
 ---
 
@@ -601,9 +611,9 @@ Searching a global directory or querying user public keys reveals the querier's 
 #### The Problem
 Datacenter seizure by state actors or physical intrusion poses catastrophic risks to stored nonces and transient keys. Under volumetric DDoS attacks, unmanaged servers crash, dropping critical services.
 
-#### Architectural Decision
-* **Chassis Intrusion Zeroization (Spec 117)**: Server racks feature light sensors, tilt switches, and chassis micro-switches wired directly to hardware panic lines. If an enclosure is breached, volatile memory keys and hardware cryptographic tokens are shredded in < 500 microseconds.
-* **Mathematical Load-Shedding (Spec 101)**: Implements adaptive CoDel (Controlled Delay) and token-bucket shedding to reject excess load gracefully while keeping P0 emergency channels fully operational.
+#### Architectural Decision *(Planned / Future Design — No Implementation In Tree Today)*
+* **Chassis Intrusion Zeroization (Spec 117)**: Dedicated server racks would wire physical intrusion switches to hardware panic lines to shred volatile memory keys if breached.
+* **Mathematical Load-Shedding (Spec 101)**: Future server fleets would apply adaptive CoDel (Controlled Delay) and token-bucket shedding to reject excess load gracefully while keeping P0 emergency channels operational.
 
 ---
 
@@ -625,21 +635,21 @@ SIAR builds a machine-readable **Engineering Traceability Knowledge Graph** (`sy
 #### The Problem
 Third-party extensions (custom bots, calculators, weather feeds) can be weaponized as spyware, exfiltrating private chats or reading local contacts.
 
-#### Architectural Decision
-Plugins run inside a strict **Wasmtime capability-based sandbox** governed by **Information Flow Control (IFC)** (`sys-arch/136`):
+#### Architectural Decision *(Planned / Future Design — No Implementation In Tree Today)*
+In the long-term plugin architecture, third-party extensions would run inside a **Wasmtime capability-based sandbox** governed by **Information Flow Control (IFC)** (`sys-arch/136`):
 $$\text{Label}(\text{Data}) \in \{\text{Public}, \text{Confidential}, \text{Secret}\}$$
 If an extension reads data labeled `Confidential` (such as a decrypted message), the runtime permanently revokes its outbound network access capability. The plugin is mathematically barred from exfiltrating data to external servers.
 
 ---
 
-### 3.20 Cross-Platform UI Architecture: Slint 1.16, Compose & `siar-ui-state`
+### 3.20 Cross-Platform UI Architecture: Slint 1.19.1, Compose & `siar-ui-state`
 
 #### The Problem
 Building cross-platform apps with Electron results in 500MB+ RAM consumption and sluggish responsiveness. Rewriting business logic separately for Android, iOS, and Desktop causes behavioral divergences and synchronization bugs.
 
 #### Architectural Decision
-* **Native Desktop (Linux/Windows)**: **Slint 1.16.1** (`apps/desktop`, `crates/siar-ui-slint`, migrated from Dioxus in October 2026) provides a declarative native Rust GUI with zero Chromium overhead, communicating with `siar-daemon` over local IPC via `siar-ui-sync`.
-* **Native Android**: **Jetpack Compose** handles native Android gestures, OS lifecycle events, and direct hardware surfaces.
+* **Native Desktop (Linux/Windows)**: **Slint `=1.19.1`** (`apps/desktop`, `crates/siar-ui-slint`, migrated from Dioxus in October 2026) provides a declarative native Rust GUI with zero Chromium overhead, communicating with `siar-daemon` over local IPC via `siar-ui-sync`.
+* **Native Android**: **Jetpack Compose** handles native Android gestures, OS lifecycle events, and direct hardware surfaces *(in early active development; `ui-ux-03` unstarted per `ROADMAP.md`)*.
 * **Shared State Engine (`siar-ui-model`, `siar-ui-state`, `siar-ui-sync`)**: All UI logic (optimistic message lists, outbox ticket state machines, SAS pairing flows, call signaling state) is written once in pure Rust and decoupled from the daemon runtime.
 
 ---
@@ -667,7 +677,7 @@ graph TD
     end
 
     subgraph T2["Tier 2: UI/UX Shells (ui-ux-01 to ui-ux-27)"]
-        S28 --> UX01[Slint 1.16 Desktop Shell]
+        S28 --> UX01[Slint 1.19.1 Desktop Shell]
         S28 --> UX02[Android Compose Native Shell]
         UX01 & UX02 --> UXShared[siar-ui-state / siar-ui-sync Shared State]
     end

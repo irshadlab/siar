@@ -239,10 +239,7 @@ impl StreamReassembler {
         // version == head + 1: apply, then drain contiguous successors.
         let mut appended = 1u32;
         let mut new_head = self.append_next(store, event).await?;
-        loop {
-            let Some(held) = self.held.get_mut(&stream) else {
-                break;
-            };
+        while let Some(held) = self.held.get_mut(&stream) {
             // Anything now at or below the head was overtaken by a
             // direct append: verify it matches, then discard.
             while let Some((&v, _)) = held.iter().next() {

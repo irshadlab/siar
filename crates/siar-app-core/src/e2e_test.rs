@@ -1212,6 +1212,20 @@ async fn a_message_to_a_contact_with_two_devices_shows_each_devices_own_delivery
         })
     })
     .await;
+
+    // The window asks for this message's info: it gets one row per device, attributed.
+    c.hub.dispatch(AppCommand::LoadMessageInfo { message_id: id });
+    wait_until("the info panel has its rows", || {
+        c.hub.read(|s| s.message_info.get(id).is_some_and(|d| d.len() == 2))
+    })
+    .await;
+    let rows = c.hub.read(|s| s.message_info.get(id).unwrap().to_vec());
+    assert_eq!(rows[0].device, None);
+    assert_eq!(rows[1].device, Some(device_of(&b)));
+    // Closing it makes the daemon forget and stop refreshing it.
+    c.hub.dispatch(AppCommand::CloseMessageInfo { message_id: id });
+    wait_until("the info is dropped", || c.hub.read(|s| s.message_info.get(id).is_none())).await;
+    assert!(c.core.watched_info.lock().unwrap().is_empty());
 }
 
 /// `joiner` asks `approver` to link it, and `approver`'s person says yes (no contact sharing).
@@ -1505,6 +1519,22 @@ async fn a_contacts_second_device_is_the_same_contact_in_both_directions() {
     .await;
     wait_until("the file reached Alice's second device", || {
         attachments_in(&b, conv_a_c) == 1
+    })
+    .await;
+    // Files are tracked per device too, not just text: one entry per device, both delivered.
+    let file_msg = c
+        .hub
+        .read(|s| {
+            s.timelines
+                .get(&conv_c_a)
+                .and_then(|t| t.visible().filter(|e| e.from_me).last().map(|e| e.message_id))
+        })
+        .expect("Carol's file is in her timeline");
+    wait_until("both devices confirm the file", || {
+        let d = c.core.delivery_by_device(file_msg);
+        d.len() == 2
+            && d.iter()
+                .all(|x| x.state == siar_domain::DeliveryState::Delivered)
     })
     .await;
 

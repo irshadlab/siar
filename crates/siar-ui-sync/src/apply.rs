@@ -122,6 +122,7 @@ fn reset_synced(s: &mut Slices) {
     s.devices = siar_ui_state::DeviceListState::new();
     s.link = siar_ui_state::LinkState::default();
     s.attachment_previews = siar_ui_state::AttachmentPreviewState::new();
+    s.message_info.clear_synced();
 }
 
 fn apply_update(s: &mut Slices, u: &SectionUpdate) {
@@ -135,6 +136,7 @@ fn apply_update(s: &mut Slices, u: &SectionUpdate) {
             // The daemon no longer has this preview (evicted or never kept):
             // forget it, so the window asks again if it still wants it.
             SectionKey::Preview(m) => s.attachment_previews.forget(m),
+            SectionKey::MessageInfo(m) => s.message_info.forget(m),
             _ => {}
         }
         return;
@@ -280,6 +282,9 @@ fn apply_update(s: &mut Slices, u: &SectionUpdate) {
                     s.attachment_previews.set_failed(m, reason.clone());
                 }
             }
+        }
+        (SectionKey::MessageInfo(m), Section::MessageInfo(d)) => {
+            s.message_info.set(m, d.to_views());
         }
         (SectionKey::Timeline(c), Section::Timeline(d)) => {
             let entries = d

@@ -458,7 +458,7 @@ macro_rules! bump {
     ($($name:ident => $field:ident),* $(,)?) => {
         $(pub fn $name(&self, by: u64) {
             // Saturating, relaxed: a counter must never wrap or block.
-            let _ = self.$field.fetch_update(
+            let _ = self.$field.try_update(
                 Ordering::Relaxed, Ordering::Relaxed, |v| Some(v.saturating_add(by)));
         })*
     };
@@ -504,7 +504,7 @@ impl FileMetrics {
     }
 
     fn add_bytes(&self, f: &AtomicU64, by: u64) {
-        let _ = f.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
+        let _ = f.try_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
             Some(v.saturating_add(by))
         });
     }

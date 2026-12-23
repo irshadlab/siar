@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
 description = "Survivable Identity & Autonomous Routing: decentralized, offline-first messaging"
-rust-version = "1.91"   # inherits the iroh/stoolap floor via siar-messaging
+rust-version = "1.100"   # inherits the iroh/stoolap floor via siar-messaging
 
 [[bin]]
 name = "siar-desktop"

@@ -89,7 +89,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.100"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/irshadlab/siar"
 homepage = "https://siar.irshadlab.org"
@@ -160,14 +160,14 @@ siar-admin = { path = "crates/siar-admin" }
 # Cargo dependency graph analysis — tracks/queries workspace dependency
 # relationships, identifies transitive deps, and powers cargo-hakari for
 # build optimisation. Dev-only, never compiled into release binaries.
-guppy = "0.17"
+guppy = "0.19"
 
 # --- Slint (desktop UI) ---
-# Pinned exactly: 1.16.1 is the newest release whose MSRV (1.88) fits the
-# workspace's rustc 1.91. 1.17+ require rustc 1.92 — bump rust-toolchain.toml
-# and every rust-version together before moving these.
-slint = { version = "=1.16.1", default-features = false }
-slint-build = "=1.16.1"
+# Pinned exactly. 1.19.1's MSRV is 1.95, inside the workspace's rustc 1.100. (It was held at
+# 1.16.1 while the workspace was on rustc 1.91.) Bump rust-toolchain.toml and every
+# rust-version together before moving these.
+slint = { version = "=1.19.1", default-features = false }
+slint-build = "=1.19.1"
 
 # --- pure-Rust, zero-overhead-first choices ---
 tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-std", "io-util"] }
@@ -180,7 +180,7 @@ tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "ti
 # `siar-testkit`'s `lib.rs` doc comment).
 futures-executor = "0.3"
 serde = { version = "1", features = ["derive"] }
-ron = "0.10"
+ron = "0.12"
 postcard = { version = "1", features = ["alloc"] }
 bytes = { version = "1", features = ["serde"] }
 thiserror = "2"

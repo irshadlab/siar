@@ -16,4 +16,4 @@ Tests: `cargo test -p siar-ui-slint` (headless; renders every page with the
 software renderer — set `SIAR_SHOT_DIR` to keep the PNGs, default
 `/tmp/siar-shots`).
 
-Slint is pinned `=1.16.1` (1.17+ needs rustc 1.92; the workspace is on 1.91).
+Slint is pinned `=1.19.1` (MSRV 1.95; the workspace is on 1.100).

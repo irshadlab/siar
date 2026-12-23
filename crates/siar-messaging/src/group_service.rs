@@ -969,18 +969,68 @@ impl GroupService {
         new_member_device: DeviceId,
         new_member_key_package_bytes: &[u8],
     ) -> Result<(), GroupServiceError> {
+        self.add_device_mls(
+            conversation,
+            new_member,
+            new_member_device,
+            new_member_key_package_bytes,
+            false,
+        )
+        .await
+    }
+
+    /// Add another device of **this account** to a group the account is already in (a person
+    /// linked a second device and wants the same groups there). Differs from
+    /// [`add_member_mls`](Self::add_member_mls) in exactly the ways a same-account add must:
+    ///
+    /// * any member may do it, but only for its **own** account (no admin check; the account is
+    ///   already a member, so the roster is **not** touched);
+    /// * the new device is already in the directory under this account, so it is left out of the
+    ///   commit fan-out (it cannot process a commit for a group it has not joined);
+    /// * the Welcome's directory includes this account's *other* devices, which a normal add
+    ///   skips because that account is the one being added.
+    ///
+    /// The key package must be fresh and single-use: it is consumed by the new device's join.
+    pub async fn add_own_device_mls(
+        &self,
+        conversation: ConversationId,
+        device: DeviceId,
+        key_package_bytes: &[u8],
+    ) -> Result<(), GroupServiceError> {
+        self.add_device_mls(conversation, self.local_account, device, key_package_bytes, true)
+            .await
+    }
+
+    async fn add_device_mls(
+        &self,
+        conversation: ConversationId,
+        new_member: AccountId,
+        new_member_device: DeviceId,
+        new_member_key_package_bytes: &[u8],
+        own_device: bool,
+    ) -> Result<(), GroupServiceError> {
         let key_package = siar_crypto_mls::decode_key_package(new_member_key_package_bytes)?;
 
         let mut state = self
             .groups
             .get(conversation)?
             .ok_or(GroupServiceError::UnknownGroup)?;
-        if !state.is_admin(self.local_account) {
+        if own_device {
+            // Only for our own account, and only into a group we are really in.
+            if new_member != self.local_account || !state.is_member(self.local_account) {
+                return Err(GroupServiceError::NotAnAdmin {
+                    caller: self.local_account,
+                });
+            }
+        } else if !state.is_admin(self.local_account) {
             return Err(GroupServiceError::NotAnAdmin {
                 caller: self.local_account,
             });
         }
-        let fanout_before = self.fanout_targets(&state);
+        let mut fanout_before = self.fanout_targets(&state);
+        if own_device {
+            fanout_before.retain(|d| d.device_id != new_member_device);
+        }
 
         let (commit_bytes, welcome_bytes) = {
             let mut sessions = self
@@ -994,10 +1044,12 @@ impl GroupService {
         };
 
         let next_epoch = state.epoch.next();
-        state.apply(&DurableGroupEvent::MemberAdded {
-            account: new_member,
-            epoch: next_epoch,
-        });
+        if !own_device {
+            state.apply(&DurableGroupEvent::MemberAdded {
+                account: new_member,
+                epoch: next_epoch,
+            });
+        }
         state.apply(&DurableGroupEvent::EpochAdvanced {
             new_epoch: next_epoch,
         });
@@ -1034,7 +1086,7 @@ impl GroupService {
         };
         push(self.local_account, &own);
         for m in state.members() {
-            if m.account == new_member {
+            if m.account == new_member && !own_device {
                 continue;
             }
             for d in self.directory.devices_for(m.account) {
@@ -1135,6 +1187,82 @@ impl GroupService {
     /// is exactly the gap the static-key path's own doc comment flags.
     ///
     /// Admin-only, same check and error as `remove_member`.
+    /// Remove one of this account's own devices from a group (it was unlinked). The roster is
+    /// untouched: the account stays a member through its other devices. Any member may do this,
+    /// for its own account only.
+    pub async fn remove_own_device_mls(
+        &self,
+        conversation: ConversationId,
+        device: DeviceId,
+    ) -> Result<(), GroupServiceError> {
+        let mut state = self
+            .groups
+            .get(conversation)?
+            .ok_or(GroupServiceError::UnknownGroup)?;
+        if !state.is_member(self.local_account) {
+            return Err(GroupServiceError::NotAnAdmin {
+                caller: self.local_account,
+            });
+        }
+        let commit_bytes = {
+            let mut sessions = self
+                .mls_sessions
+                .lock()
+                .expect("mls_sessions lock poisoned");
+            let session = sessions
+                .get_mut(&conversation)
+                .ok_or(GroupServiceError::UnknownMlsSession)?;
+            session.remove_member(device)?
+        };
+        let next_epoch = state.epoch.next();
+        state.apply(&DurableGroupEvent::EpochAdvanced {
+            new_epoch: next_epoch,
+        });
+        self.groups.upsert(&state)?;
+
+        let now = now_millis();
+        // The removed device is still in the directory under this account; it can no longer use a
+        // commit, so it is not sent one.
+        for target in self
+            .fanout_targets(&state)
+            .into_iter()
+            .filter(|d| d.device_id != device)
+        {
+            let envelope = Envelope {
+                version: CURRENT_VERSION,
+                message_id: MessageId::new(),
+                conversation_id: conversation,
+                sender: self.device_id,
+                timestamp_millis: now,
+                sequence: now,
+                kind: EnvelopeKind::GroupMlsCommit,
+                payload: commit_bytes.clone(),
+            };
+            if let Err(e) = self
+                .endpoint
+                .send(
+                    target.ticket.endpoint_addr.clone(),
+                    &WireMessage::V1(envelope),
+                )
+                .await
+            {
+                tracing::warn!(error = %e, device = ?target.device_id, "MLS commit fanout failed for one member device");
+            }
+        }
+        Ok(())
+    }
+
+    /// Every MLS group this device holds a session for.
+    #[must_use]
+    pub fn mls_conversations(&self) -> Vec<ConversationId> {
+        self.mls_sessions
+            .lock()
+            .expect("mls_sessions lock poisoned")
+            .keys()
+            .copied()
+            .collect()
+    }
+
     pub async fn remove_member_mls(
         &self,
         conversation: ConversationId,

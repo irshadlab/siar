@@ -107,7 +107,7 @@ fn s175_one_million_items_to_a_slow_consumer_stays_bounded() {
     let (_, why) = writer
         .try_enqueue(0, 100)
         .err()
-        .map_or((0, WriterBackpressure::QueueFull), |(i, w)| (i, w));
+        .unwrap_or((0, WriterBackpressure::QueueFull));
     assert_eq!(why, WriterBackpressure::QueueFull);
 }
 

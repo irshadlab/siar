@@ -74,7 +74,7 @@ impl BoundedCounter {
     pub(crate) fn release(&self, amount: u64) {
         let r = self
             .allocated
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |cur| {
                 Some(cur.saturating_sub(amount))
             });
         debug_assert!(

@@ -39,6 +39,7 @@ pub enum SectionKey {
     Link,
     Preview(MessageId),
     Timeline(ConversationId),
+    MessageInfo(MessageId),
 }
 
 impl SectionKey {
@@ -61,6 +62,7 @@ impl SectionKey {
             Self::Link => (5, 7),
             Self::Preview(id) => (7, id.as_uuid().as_u128()),
             Self::Timeline(id) => (6, id.as_uuid().as_u128()),
+            Self::MessageInfo(id) => (8, id.as_uuid().as_u128()),
         }
     }
 }
@@ -184,6 +186,8 @@ pub enum Section {
     Link(crate::link::LinkDto),
     Preview(crate::profile::PreviewDto),
     Timeline(TimelineDto),
+    /// Appended last: wire indices of the sections above are unchanged.
+    MessageInfo(crate::message_info::MessageInfoDto),
 }
 
 /// One section's change. `section: None` means the section is gone.

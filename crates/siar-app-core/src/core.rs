@@ -88,6 +88,8 @@ pub struct Core {
     pub(crate) contact_devices: Mutex<crate::contact_devices::ContactDevices>,
     /// Which per-device copies belong to which sent message (see `copy_tracking`).
     pub(crate) message_copies: Mutex<crate::copy_tracking::MessageCopies>,
+    /// Messages whose per-device info the window has open; refreshed by the delivery poller.
+    pub(crate) watched_info: Mutex<std::collections::HashSet<MessageId>>,
 }
 
 /// At most this many contacts are checked per relay per poll; the rest follow
@@ -178,6 +180,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         link_shown: Mutex::new(None),
         contact_devices: Mutex::new(crate::contact_devices::ContactDevices::load(&data_dir)),
         message_copies: Mutex::new(crate::copy_tracking::MessageCopies::load(&data_dir)),
+        watched_info: Mutex::new(std::collections::HashSet::new()),
     });
 
     // ---- seed the UI -----------------------------------------------------------
@@ -519,6 +522,7 @@ impl Core {
     async fn fan_out_attachment(
         &self,
         conversation: ConversationId,
+        message: MessageId,
         bytes: Vec<u8>,
         media_type: siar_domain::MediaType,
     ) {
@@ -526,16 +530,33 @@ impl Core {
             .contact_devices
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .siblings_of(conversation);
-        for sibling in siblings {
+            .siblings_with_ids(conversation);
+        let mut copies = Vec::new();
+        for (device, sibling) in siblings {
             let hidden = crate::peers::conversation_for(&sibling);
-            if let Err(e) = self
+            match self
                 .service
                 .send_attachment_detailed(hidden, &sibling, bytes.clone(), media_type)
                 .await
             {
-                tracing::debug!(error = %e, "couldn’t queue a file for a contact’s other device");
+                Ok((copy, _)) => copies.push((device, copy)),
+                Err(e) => {
+                    tracing::debug!(error = %e, "couldn’t queue a file for a contact’s other device");
+                }
             }
+        }
+        self.remember_copies(message, copies);
+    }
+
+    /// Remember which copy is whose, so each device's own delivery state can be shown.
+    fn remember_copies(&self, message: MessageId, copies: Vec<(DeviceId, MessageId)>) {
+        let mut tracked = self
+            .message_copies
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        tracked.record(message, copies);
+        if let Err(e) = tracked.save(&self.data_dir) {
+            tracing::warn!(error = %e, "couldn’t save per-device delivery links");
         }
     }
 
@@ -586,14 +607,26 @@ impl Core {
                 }
             }
         }
-        // Remember which copy is whose, so each device's own delivery state can be shown.
-        let mut tracked = self
-            .message_copies
+        self.remember_copies(message, copies);
+    }
+
+    /// Recompute the breakdown of every message whose info is open, so the panel follows acks
+    /// as they arrive. Cheap: the window opens one message at a time.
+    pub(crate) fn refresh_message_info(&self) {
+        let ids: Vec<MessageId> = self
+            .watched_info
             .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        tracked.record(message, copies);
-        if let Err(e) = tracked.save(&self.data_dir) {
-            tracing::warn!(error = %e, "couldn’t save per-device delivery links");
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .copied()
+            .collect();
+        for id in ids {
+            let views: Vec<siar_ui_state::DeviceDeliveryView> = self
+                .delivery_by_device(id)
+                .into_iter()
+                .map(|d| siar_ui_state::DeviceDeliveryView { device: d.device, state: d.state })
+                .collect();
+            self.hub.update(|s| s.message_info.set(id, views));
         }
     }
 
@@ -1056,6 +1089,7 @@ async fn delivery_poller(core: Arc<Core>) {
     let mut interval = tokio::time::interval(Duration::from_millis(1500));
     loop {
         interval.tick().await;
+        core.refresh_message_info();
         let pending: Vec<(ConversationId, MessageId, DeliveryState)> = core.hub.read(|s| {
             s.timelines
                 .iter()
@@ -1276,6 +1310,20 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                     core.hub.notify(NoticeLevel::Warning, why);
                 }
             }
+            AppCommand::LoadMessageInfo { message_id } => {
+                core.watched_info
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .insert(message_id);
+                core.refresh_message_info();
+            }
+            AppCommand::CloseMessageInfo { message_id } => {
+                core.watched_info
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&message_id);
+                core.hub.update(|s| s.message_info.forget(message_id));
+            }
             AppCommand::LinkGrantApproval { device } => {
                 if let Err(why) = core.link_grant_approval(device).await {
                     core.hub.notify(NoticeLevel::Warning, why);
@@ -1314,7 +1362,7 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                         .await
                     {
                         Ok((message_id, reference)) => {
-                            core.fan_out_attachment(conversation, bytes, media_type)
+                            core.fan_out_attachment(conversation, message_id, bytes, media_type)
                                 .await;
                             core.hub.update(|s| {
                                 s.record_outgoing(

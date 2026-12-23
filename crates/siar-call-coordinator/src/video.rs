@@ -151,8 +151,8 @@ impl VideoPlane {
         match p.first() {
             Some(b'K') => self.enc.request_keyframe(), // the peer's decoder wants a keyframe
             Some(b'N') => {
-                for chunk in p[1..].chunks_exact(8) {
-                    let seq = u64::from_le_bytes(chunk.try_into().expect("8 bytes"));
+                for chunk in p[1..].as_chunks::<8>().0 {
+                    let seq = u64::from_le_bytes(*chunk);
                     if let Some(wire) = self.rtx.resend(seq).map(<[u8]>::to_vec) {
                         if coord.resend_sealed(now, self.call, &wire).is_ok() {
                             self.stats.resent += 1;

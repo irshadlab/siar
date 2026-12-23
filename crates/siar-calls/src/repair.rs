@@ -170,8 +170,7 @@ impl<T> Reassembler<T> {
         let mut out = Vec::new();
 
         // 1. give up on the blocking hole (the lowest one, which is `next`) if repair failed
-        loop {
-            let Some((&blocking, hole)) = self.holes.iter().next() else { break };
+        while let Some((&blocking, hole)) = self.holes.iter().next() {
             let expired = now.saturating_sub(hole.first_seen) >= self.hold_ms
                 || (hole.nacks >= MAX_NACKS && hole.last_nack.is_some_and(|t| now.saturating_sub(t) >= self.nack_interval_ms));
             if !expired || Some(blocking) != self.next {

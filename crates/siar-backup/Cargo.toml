@@ -3,7 +3,7 @@ name = "siar-backup"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
-rust-version = "1.91"
+rust-version = "1.100"
 description = "Encrypted backup and restore of a Siar data directory, plus the single-instance lock that keeps both safe."
 
 [dependencies]

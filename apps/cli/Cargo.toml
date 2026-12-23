@@ -3,7 +3,7 @@ name = "siar-cli"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
-rust-version = "1.91"
+rust-version = "1.100"
 description = "Thin command-line client for siar-daemon (all state lives in the daemon)"
 
 [[bin]]

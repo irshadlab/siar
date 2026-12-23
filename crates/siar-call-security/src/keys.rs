@@ -409,9 +409,9 @@ mod tests {
     fn streams_and_directions_use_distinct_keys() {
         let (a, _) = pair();
         let mut seen = std::collections::HashSet::new();
-        for s in 0..4 {
-            for d in 0..2 {
-                assert!(seen.insert(*a.cur.keys[s][d]), "key reused for stream {s} dir {d}");
+        for (s, per_stream) in a.cur.keys.iter().enumerate().take(4) {
+            for (d, key) in per_stream.iter().enumerate().take(2) {
+                assert!(seen.insert(**key), "key reused for stream {s} dir {d}");
             }
         }
     }

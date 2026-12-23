@@ -50,11 +50,9 @@ impl Bucket {
     /// Operations currently available (for tests and diagnostics).
     #[must_use]
     pub fn available(&self) -> u32 {
-        if self.period_ms == 0 {
-            u32::MAX
-        } else {
-            u32::try_from(self.credit_ms / self.period_ms).unwrap_or(u32::MAX)
-        }
+        self.credit_ms
+            .checked_div(self.period_ms)
+            .map_or(u32::MAX, |q| u32::try_from(q).unwrap_or(u32::MAX))
     }
 }
 

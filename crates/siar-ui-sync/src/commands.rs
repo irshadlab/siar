@@ -46,6 +46,12 @@ pub enum WireCommand {
     LinkRevokeApproval {
         device: DeviceId,
     },
+    LoadMessageInfo {
+        message_id: MessageId,
+    },
+    CloseMessageInfo {
+        message_id: MessageId,
+    },
     LinkJoin {
         ticket_text: String,
         code: String,
@@ -150,6 +156,8 @@ impl TryFrom<&AppCommand> for WireCommand {
             A::LinkReject { device } => Self::LinkReject { device: *device },
             A::LinkRevoke { device } => Self::LinkRevoke { device: *device },
             A::LinkGrantApproval { device } => Self::LinkGrantApproval { device: *device },
+            A::LoadMessageInfo { message_id } => Self::LoadMessageInfo { message_id: *message_id },
+            A::CloseMessageInfo { message_id } => Self::CloseMessageInfo { message_id: *message_id },
             A::LinkRevokeApproval { device } => Self::LinkRevokeApproval { device: *device },
             A::LinkJoin { ticket_text, code } => Self::LinkJoin {
                 ticket_text: ticket_text.clone(),
@@ -346,6 +354,8 @@ impl WireCommand {
             Self::LinkReject { device } => AppCommand::LinkReject { device },
             Self::LinkRevoke { device } => AppCommand::LinkRevoke { device },
             Self::LinkGrantApproval { device } => AppCommand::LinkGrantApproval { device },
+            Self::LoadMessageInfo { message_id } => AppCommand::LoadMessageInfo { message_id },
+            Self::CloseMessageInfo { message_id } => AppCommand::CloseMessageInfo { message_id },
             Self::LinkRevokeApproval { device } => AppCommand::LinkRevokeApproval { device },
             Self::LinkJoin { ticket_text, code } => AppCommand::LinkJoin { ticket_text, code },
             Self::SendViaRelay {

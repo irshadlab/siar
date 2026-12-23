@@ -103,6 +103,8 @@ pub struct Slices {
     pub selected_group: Option<ConversationId>,
     pub pending_invites: PendingInviteState,
     pub attachment_previews: AttachmentPreviewState,
+    /// Per-device delivery of the message whose info is open (see `MessageInfoState`).
+    pub message_info: siar_ui_state::MessageInfoState,
     pub security_events: SecurityEventState,
     /// Local "seen" set for the top banner. Dismissing there can NEVER
     /// resolve an event (ui-ux-15 §98) — it has no access to resolution.

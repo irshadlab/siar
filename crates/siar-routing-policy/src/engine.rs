@@ -356,7 +356,7 @@ mod tests {
         DeviceStatus, RootIdentityKey, TrustedAccountStore,
     };
     use std::sync::Mutex;
-    use std::task::{Context, Poll, Wake};
+    use std::task::{Context, Poll};
 
     /// §118's own "each `CommunicationRuntime` owns its routing
     /// engine" — a real, minimal implementation, not just a trait
@@ -497,17 +497,11 @@ mod tests {
     /// reach for. Every future produced by [`TestEngine`]'s own
     /// `async fn` impls above resolves on its very first poll — they
     /// call only ordinary synchronous code, never `.await` anything
-    /// that would actually park — so a no-op [`Wake`] and a single
+    /// that would actually park — so a no-op waker and a single
     /// `poll` call is a complete, honest executor for exactly this
     /// case, not a hack that happens to work by luck.
-    struct NoopWaker;
-    impl Wake for NoopWaker {
-        fn wake(self: std::sync::Arc<Self>) {}
-    }
-
     fn block_on<F: std::future::Future>(fut: F) -> F::Output {
-        let waker = std::task::Waker::from(std::sync::Arc::new(NoopWaker));
-        let mut cx = Context::from_waker(&waker);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
         // SAFETY: `fut` is a local variable never moved again after
         // this point, satisfying `Pin`'s contract without needing
         // `Box::pin` — the same "stack-pin a local future" pattern

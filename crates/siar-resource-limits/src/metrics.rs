@@ -90,7 +90,7 @@ impl WaitHistogram {
         // saturating accumulate
         let _ = self
             .sum_ms
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |s| {
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |s| {
                 Some(s.saturating_add(millis))
             });
         self.max_ms.fetch_max(millis, Ordering::Relaxed);

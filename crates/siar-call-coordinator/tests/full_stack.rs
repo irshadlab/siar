@@ -112,8 +112,8 @@ fn the_keys_ratchet_every_ten_minutes_for_over_half_an_hour_without_losing_a_fra
     let (ea, eb) = (s.nodes[0].coord.key_epoch(id).unwrap(), s.nodes[1].coord.key_epoch(id).unwrap());
     assert!(ea >= 4, "epoch {ea}: three rekeys on top of the initial epoch");
     assert_eq!(ea, eb, "both sides converged");
-    for n in 0..2 {
-        assert_eq!(s.nodes[n].coord.stats.media_rejected, 0, "node {n}: no frame failed to open across rekeys");
+    for (n, node) in s.nodes.iter().take(2).enumerate() {
+        assert_eq!(node.coord.stats.media_rejected, 0, "node {n}: no frame failed to open across rekeys");
     }
     let sent = s.nodes[0].audio_sent;
     let got = s.nodes[1].audio_latency_ms.len() as u64;

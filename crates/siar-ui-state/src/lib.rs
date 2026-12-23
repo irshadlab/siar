@@ -17,6 +17,7 @@
 
 mod accessibility;
 mod attachment_preview;
+mod message_info;
 mod command;
 mod composer;
 mod contact_list;
@@ -46,6 +47,7 @@ pub use accessibility::{
     HighRiskConfirmationCopy,
 };
 pub use attachment_preview::{AttachmentPreview, AttachmentPreviewState};
+pub use message_info::{DeviceDeliveryView, MessageInfoState};
 pub use command::{AppCommand, AppEvent};
 pub use composer::ComposerState;
 pub use contact_list::{ContactListState, SavedContact};

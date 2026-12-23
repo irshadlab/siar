@@ -211,12 +211,12 @@ rand_core = { version = "0.6", features = ["std"] }
 blake3 = { version = "1", features = ["pure"] }
 
 # storage: pure-Rust embedded SQL (replaces SQLite/rusqlite per explicit instruction)
-stoolap = "0.4.2"
+stoolap = "0.5.2"
 # stoolap 0.4's `Value`/`ToParam`/`FromValue` have no blob variant yet —
 # `BLOB` columns are parsed but stored as `DataType::Text` internally
 # (confirmed in stoolap's own `executor/ddl.rs`). Ciphertext therefore
 # goes in as base64 text, not raw bytes — see siar-storage's blob_codec.rs.
-base64 = "0.22"
+base64 = "0.23"
 
 # Cross-platform data/config directory resolution (XDG on Linux, Known
 # Folder API on Windows, Standard Directory on macOS) — added for
@@ -226,7 +226,7 @@ base64 = "0.22"
 # parsing, which would silently ignore `XDG_DATA_HOME` and break outright
 # on Windows, a real correctness gap given this project's stated
 # Linux+Windows+Android target set.
-directories = "5.0"
+directories = "6.0"
 
 async-trait = "0.1"
 # 0.95.1 pulled in iroh-base 0.95.1, which pins ed25519-dalek "=3.0.0-pre.1"
@@ -234,7 +234,7 @@ async-trait = "0.1"
 # used as a fn instead of being constructed, and `?` can't convert KeyError to
 # pkcs8::Error). Fixed from iroh-base 1.0.0 onward, which depends on the
 # stable ed25519-dalek 3.0.0. Bumping the whole iroh line to stable 1.x here.
-iroh = "1.0.3"
+iroh = "1.7.0"
 
 [profile.release]
 codegen-units = 1

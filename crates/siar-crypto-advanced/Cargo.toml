@@ -2,7 +2,7 @@
 name = "siar-crypto-advanced"
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.91"
+rust-version = "1.100"
 description = "FROST root key, hybrid ML-DSA+Ed25519, BLS audit aggregation, BBS relay passes — all on maintained upstream crates"
 
 [dependencies]

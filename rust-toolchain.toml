@@ -1,12 +1,12 @@
 [toolchain]
 # Pinned to an exact patch version, matching workspace.package.rust-version
-# in Cargo.toml (currently "1.91"). "stable" is a moving target — it
+# in Cargo.toml (currently "1.100"). "stable" is a moving target — it
 # silently resolves to whatever is current at build time, which breaks
 # reproducibility even when every other input (nixpkgs, flake.lock,
 # Cargo.lock) is pinned. If the exact patch differs from what's installed
 # on your machine, run `rustup check`/`rustc --version` and update this
 # to match, then bump Cargo.toml's rust-version in the same commit.
-channel = "1.91.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"
 # Headless binaries (daemon, cli, relay, root ceremony) are built for musl so

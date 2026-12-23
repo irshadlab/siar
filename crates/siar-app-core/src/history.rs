@@ -67,7 +67,7 @@ pub fn collect_page(
             .flatten()
             .filter(|m| boundary.is_none_or(|b| m.sequence >= b))
             .collect();
-        rows.sort_by(|a, b| b.sequence.cmp(&a.sequence));
+        rows.sort_by_key(|m| std::cmp::Reverse(m.sequence));
 
         let mut last_seq = None;
         for m in rows {
@@ -163,7 +163,7 @@ mod tests {
                 .filter(|m| m.conversation_id == conv && m.sequence < before.unwrap_or(u64::MAX))
                 .cloned()
                 .collect();
-            v.sort_by(|a, b| b.sequence.cmp(&a.sequence));
+            v.sort_by_key(|m| std::cmp::Reverse(m.sequence));
             v.truncate(limit);
             v
         }

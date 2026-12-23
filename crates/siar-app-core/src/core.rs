@@ -38,8 +38,8 @@ use crate::verification::{key_fingerprint, safety_number, VerificationStore};
 
 pub struct Core {
     pub(crate) service: Arc<MessageService>,
-    group_service: Arc<GroupService>,
-    device_directory: Arc<InMemoryDeviceDirectory>,
+    pub(crate) group_service: Arc<GroupService>,
+    pub(crate) device_directory: Arc<InMemoryDeviceDirectory>,
     contact_repo: Arc<dyn ContactRepository + Send + Sync>,
     security_repo: Arc<dyn SecurityEventRepository + Send + Sync>,
     pub(crate) messages: Arc<dyn MessageRepository + Send + Sync>,
@@ -88,6 +88,9 @@ pub struct Core {
     pub(crate) contact_devices: Mutex<crate::contact_devices::ContactDevices>,
     /// Which per-device copies belong to which sent message (see `copy_tracking`).
     pub(crate) message_copies: Mutex<crate::copy_tracking::MessageCopies>,
+    pub(crate) key_package_directory: Arc<siar_messaging::InMemoryKeyPackageDirectory>,
+    /// The last key package spent on each linked device (a package is never used twice).
+    pub(crate) group_packages_used: Mutex<std::collections::HashMap<DeviceId, Vec<u8>>>,
     /// Messages whose per-device info the window has open; refreshed by the delivery poller.
     pub(crate) watched_info: Mutex<std::collections::HashSet<MessageId>>,
 }
@@ -135,6 +138,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         device_id,
         key_package_b64,
         device_directory,
+        key_package_directory,
         contact_repo,
         security_repo,
         saved_contacts,
@@ -180,6 +184,8 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         link_shown: Mutex::new(None),
         contact_devices: Mutex::new(crate::contact_devices::ContactDevices::load(&data_dir)),
         message_copies: Mutex::new(crate::copy_tracking::MessageCopies::load(&data_dir)),
+        key_package_directory,
+        group_packages_used: Mutex::new(std::collections::HashMap::new()),
         watched_info: Mutex::new(std::collections::HashSet::new()),
     });
 
@@ -344,6 +350,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
             loop {
                 tick.tick().await;
                 core.deliver_tombstones().await;
+                core.sync_group_devices().await;
             }
         });
     }
@@ -1054,7 +1061,7 @@ impl Core {
         );
     }
 
-    fn upsert_group_summary(&self, g: &siar_domain::GroupState) {
+    pub(crate) fn upsert_group_summary(&self, g: &siar_domain::GroupState) {
         self.hub.update(|s| self.apply_group_summary(s, g));
     }
 }
@@ -1851,6 +1858,7 @@ async fn incoming_loop(
                 | EnvelopeKind::GroupMlsApplication
         ) {
             match envelope.kind {
+                EnvelopeKind::GroupMlsWelcome if core.try_auto_join_welcome(&envelope).await => {}
                 EnvelopeKind::GroupMlsWelcome => {
                     // Does the invite carry the group record itself (this
                     // version), or is it a bare welcome from an older client?

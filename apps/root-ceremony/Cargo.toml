@@ -3,7 +3,7 @@ name = "siar-root"
 version.workspace = true
 edition.workspace = true
 license = "AGPL-3.0-or-later"
-rust-version = "1.91"
+rust-version = "1.100"
 description = "Root-key ceremony for Siar: FROST (RFC 9591) threshold key generation and signing over small hex files. Produces ordinary Ed25519 keys and signatures."
 
 [[bin]]

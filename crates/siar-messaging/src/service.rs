@@ -1574,7 +1574,7 @@ impl MessageService {
 fn next_sequence(last: &std::sync::atomic::AtomicU64, now: u64) -> u64 {
     use std::sync::atomic::Ordering::SeqCst;
     let mut next = now;
-    let _ = last.fetch_update(SeqCst, SeqCst, |prev| {
+    let _ = last.try_update(SeqCst, SeqCst, |prev| {
         next = now.max(prev.saturating_add(1));
         Some(next)
     });

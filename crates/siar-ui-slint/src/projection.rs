@@ -20,7 +20,7 @@ use crate::slices::{EventView, NoticeLevel, Slices, VerificationState};
 use crate::text;
 use crate::ui::{
     AppState, ContactRow, ConversationRow, DeviceRow, EventRow, GroupRow, InviteRow, MainWindow,
-    MessageRow, NoticeKind, PendingLinkRow,
+    InfoRow, MessageRow, NoticeKind, PendingLinkRow,
 };
 
 /// Longest edge, in logical px, an inline preview is drawn at.
@@ -35,6 +35,7 @@ struct Models {
     events: Rc<VecModel<EventRow>>,
     devices: Rc<VecModel<DeviceRow>>,
     link_pending: Rc<VecModel<PendingLinkRow>>,
+    info_rows: Rc<VecModel<InfoRow>>,
 }
 
 #[derive(Default)]
@@ -58,6 +59,7 @@ pub(crate) fn install(window: &MainWindow) {
         events: Rc::new(VecModel::default()),
         devices: Rc::new(VecModel::default()),
         link_pending: Rc::new(VecModel::default()),
+        info_rows: Rc::new(VecModel::default()),
     };
     let app = window.global::<AppState>();
     app.set_conversations(ModelRc::from(models.conversations.clone()));
@@ -68,6 +70,7 @@ pub(crate) fn install(window: &MainWindow) {
     app.set_events(ModelRc::from(models.events.clone()));
     app.set_devices(ModelRc::from(models.devices.clone()));
     app.set_link_pending(ModelRc::from(models.link_pending.clone()));
+    app.set_info_rows(ModelRc::from(models.info_rows.clone()));
     MODELS.with(|m| *m.borrow_mut() = Some(models));
 }
 
@@ -482,6 +485,30 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
         }
     }
     app.set_link_restart_needed(s.link.restart_needed);
+    // Message info: the panel shows only while the window has one open.
+    let info_open = s.message_info.opened();
+    app.set_info_message_id(info_open.map(|m| m.to_string()).unwrap_or_default().into());
+    m.info_rows.set_vec(
+        info_open
+            .and_then(|id| s.message_info.get(id))
+            .map(|devices| {
+                let several = devices.len() > 1;
+                devices
+                    .iter()
+                    .enumerate()
+                    .map(|(i, d)| {
+                        let (state_icon, state_label) = text::delivery(d.state);
+                        let label = match (several, d.device) {
+                            (false, _) => "Their device".to_owned(),
+                            (true, None) => "First device".to_owned(),
+                            (true, Some(_)) => format!("Device {}", i + 1),
+                        };
+                        InfoRow { label: label.into(), state_label: state_label.into(), state_icon }
+                    })
+                    .collect::<Vec<InfoRow>>()
+            })
+            .unwrap_or_default(),
+    );
     sync_model(
         &m.link_pending,
         s.link

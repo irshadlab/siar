@@ -106,9 +106,9 @@ fn seal(pw: &Passphrase, kind: &str, plaintext: &[u8]) -> Result<Vec<u8>, Error>
     header.extend_from_slice(&nonce);
     // Everything in the header AND the kind are authenticated.
     let aad = [header.as_slice(), kind.as_bytes()].concat();
-    let ct = XChaCha20Poly1305::new(Key::from_slice(&key))
+    let ct = XChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&key)).expect("fixed-length AEAD input"))
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &XNonce::try_from(AsRef::<[u8]>::as_ref(&nonce)).expect("fixed-length AEAD input"),
             Payload {
                 msg: plaintext,
                 aad: &aad,
@@ -143,9 +143,9 @@ fn unseal(pw: &Passphrase, kind: &str, blob: &[u8]) -> Result<Vec<u8>, Error> {
     let nonce = &blob[17 + SALT_LEN..fixed];
     let mut key = derive(pw, salt, mem, iters)?;
     let aad = [&blob[..fixed], kind.as_bytes()].concat();
-    let pt = XChaCha20Poly1305::new(Key::from_slice(&key))
+    let pt = XChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&key)).expect("fixed-length AEAD input"))
         .decrypt(
-            XNonce::from_slice(nonce),
+            &XNonce::try_from(AsRef::<[u8]>::as_ref(nonce)).expect("fixed-length AEAD input"),
             Payload {
                 msg: &blob[fixed..],
                 aad: &aad,

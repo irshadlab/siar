@@ -54,9 +54,9 @@ use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use chacha20poly1305::aead::{Aead, KeyInit, OsRng, Payload as AeadPayload};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload as AeadPayload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
-use rand_core::RngCore;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
@@ -339,10 +339,10 @@ fn seal(
         postcard::to_allocvec(&Payload { entries }).map_err(|_| BackupError::Corrupt)?,
     );
     let key = derive_key(passphrase, &salt, kdf)?;
-    let cipher = XChaCha20Poly1305::new(key.as_ref().into());
+    let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref()).map_err(|_| BackupError::Corrupt)?;
     let sealed = cipher
         .encrypt(
-            XNonce::from_slice(&nonce),
+            &XNonce::try_from(AsRef::<[u8]>::as_ref(&nonce)).expect("fixed-length AEAD input"),
             AeadPayload {
                 msg: &plaintext,
                 aad: &header,
@@ -357,11 +357,11 @@ fn seal(
 fn open(bytes: &[u8], passphrase: &str) -> Result<(Payload, BackupInfo), BackupError> {
     let header = parse_header(bytes)?;
     let key = derive_key(passphrase, &header.salt, header.info.kdf)?;
-    let cipher = XChaCha20Poly1305::new(key.as_ref().into());
+    let cipher = XChaCha20Poly1305::new_from_slice(key.as_ref()).map_err(|_| BackupError::Corrupt)?;
     let plaintext = Zeroizing::new(
         cipher
             .decrypt(
-                XNonce::from_slice(&header.nonce),
+                &XNonce::try_from(AsRef::<[u8]>::as_ref(&header.nonce)).expect("fixed-length AEAD input"),
                 AeadPayload {
                     msg: &bytes[HEADER_LEN..],
                     aad: &bytes[..HEADER_LEN],

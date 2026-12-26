@@ -1,7 +1,7 @@
 //! §16 "Device Linking Invitation"'s `ephemeral_link_key`, §17 "QR
 //! Linking".
 
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret};
 
@@ -18,9 +18,12 @@ pub struct EphemeralLinkKeyPair {
 
 impl EphemeralLinkKeyPair {
     pub fn generate() -> Self {
-        Self {
-            secret: StaticSecret::random_from_rng(OsRng),
-        }
+        // See `device_keys::generate_new_device_keys`: x25519-dalek 3 wants a rand_core 0.10 RNG.
+        let mut seed = [0u8; 32];
+        OsRng.fill_bytes(&mut seed);
+        let secret = StaticSecret::from(seed);
+        zeroize::Zeroize::zeroize(&mut seed);
+        Self { secret }
     }
 
     pub fn public_key(&self) -> EphemeralLinkPublicKey {

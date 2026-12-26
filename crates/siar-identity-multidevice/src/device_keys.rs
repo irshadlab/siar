@@ -128,9 +128,15 @@ pub struct NewDevicePublicKeys {
 pub fn generate_new_device_keys() -> NewDeviceKeys {
     let mut local_database_key = [0u8; 32];
     OsRng.fill_bytes(&mut local_database_key);
+    // x25519-dalek 3 takes a `rand_core` 0.10 RNG; this crate uses 0.6's `OsRng`, so draw the
+    // 32 secret bytes here (X25519 clamps internally, as in `random_from_rng`) and wipe the copy.
+    let mut transport_seed = [0u8; 32];
+    OsRng.fill_bytes(&mut transport_seed);
+    let transport_key = StaticSecret::from(transport_seed);
+    zeroize::Zeroize::zeroize(&mut transport_seed);
     NewDeviceKeys {
-        device_signing_key: SigningKey::generate(&mut OsRng),
-        transport_key: StaticSecret::random_from_rng(OsRng),
+        device_signing_key: crate::root_key::random_signing_key(),
+        transport_key,
         local_database_key,
     }
 }

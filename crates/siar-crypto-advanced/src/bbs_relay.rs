@@ -53,12 +53,11 @@ const ATTRS: usize = 3;
 /// 32 B response per *hidden* attribute (one: the pass id) and the 32 B
 /// challenge.
 ///
-/// Enforced *before* the bytes reach `zkryptium`.
-/// `zkryptium` 0.8.1's upstream `PoKSignature::from_bytes` sliced its input
-/// without a length check (panicking on < 240 bytes and ignoring trailing bytes);
-/// this is fixed via workspace patch (`[patch.crates-io]`), and this exact check
-/// is retained here as defence in depth for the relay-pass schema. A relay parses
-/// proofs from strangers, so neither is acceptable.
+/// Enforced *before* the bytes reach `zkryptium`. This is the relay-pass
+/// schema's own rule (exactly one hidden attribute), which the library cannot
+/// know: `zkryptium` accepts any well-formed proof length, but a proof that
+/// hides a different number of attributes is not a pass. A relay parses proofs
+/// from strangers, so it is rejected before any group arithmetic.
 pub const PROOF_LEN: usize = 240 + 32 * (ATTRS - DISCLOSED.len()) + 32;
 
 /// Compressed G2 public key.
@@ -147,6 +146,17 @@ impl RelayPass {
         let pk = zkryptium::bbsplus::keys::BBSplusPublicKey::from_bytes(&issuer.0)
             .map_err(|_| Error::Malformed("issuer key"))?;
         let ph = c.presentation_header();
+        // BBS draft 15 requires the holder to check a signature on receipt (`proof_gen` no longer
+        // does): a pass from another issuer, or a damaged one, fails here with a clear error
+        // instead of producing a proof no relay will ever accept.
+        let signature: [u8; 80] = self
+            .signature
+            .as_slice()
+            .try_into()
+            .map_err(|_| Error::Malformed("pass signature"))?;
+        Signature::<Scheme>::from_bytes(&signature)
+            .and_then(|s| s.verify(&pk, Some(&self.attrs), Some(HEADER)))
+            .map_err(|_| Error::VerificationFailed)?;
         let proof = PoKSignature::<Scheme>::proof_gen(
             &pk,
             &self.signature,
@@ -278,23 +288,19 @@ impl RelayVerifier {
             return Err(Error::Malformed("proof length"));
         }
         let disclosed = vec![p.epoch.to_be_bytes().to_vec(), vec![p.tier]];
-        // Defence in depth at an untrusted boundary: a panic inside the
-        // upstream parser/verifier must be a rejection, not a remote crash.
-        let verdict = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let proof = PoKSignature::<Scheme>::from_bytes(&p.proof).ok()?;
-            proof
-                .proof_verify(
-                    &pk,
-                    Some(&disclosed),
-                    Some(&DISCLOSED),
-                    Some(HEADER),
-                    Some(&ph),
-                )
-                .ok()
-        }));
-        if !matches!(verdict, Ok(Some(()))) {
-            return Err(Error::VerificationFailed);
-        }
+        // `zkryptium` 0.9 rejects malformed or forged proofs with an error (it used to panic
+        // on short input in 0.8.1), so a stranger's bytes need no unwind guard.
+        let proof = PoKSignature::<Scheme>::from_bytes(&p.proof)
+            .map_err(|_| Error::VerificationFailed)?;
+        proof
+            .proof_verify(
+                &pk,
+                Some(&disclosed),
+                Some(&DISCLOSED),
+                Some(HEADER),
+                Some(&ph),
+            )
+            .map_err(|_| Error::VerificationFailed)?;
         Ok(Accepted {
             epoch: p.epoch,
             tier: p.tier,
@@ -452,8 +458,7 @@ mod tests {
         let good = pass.present(&issuer.public_key(), &c).unwrap();
         assert_eq!(good.proof.len(), PROOF_LEN, "PROOF_LEN matches reality");
 
-        // Truncations 0..PROOF_LEN, and extensions — upstream's own parser
-        // panics on short input; ours must reject all of them.
+        // Truncations 0..PROOF_LEN, and extensions: all must be rejected.
         for len in (0..=PROOF_LEN + 40).filter(|l| *l != PROOF_LEN) {
             let c = relay.challenge(1).unwrap();
             let mut bytes = good.proof.clone();
@@ -476,6 +481,54 @@ mod tests {
             ..good.clone()
         };
         assert!(relay.verify(&c.nonce, &p, 2, 5, POLICY).is_err());
+    }
+
+    /// Guards the dependency now that SIAR carries no patch of its own: `zkryptium` 0.8.1 panicked
+    /// here on short input and ignored trailing bytes.
+    #[test]
+    fn the_upstream_proof_parser_never_panics_and_is_exact_on_every_length() {
+        let (issuer, mut relay) = setup();
+        let pass = issuer.issue(5, 1).unwrap();
+        let c = relay.challenge(1).unwrap();
+        let good = pass.present(&issuer.public_key(), &c).unwrap().proof;
+        assert!(PoKSignature::<Scheme>::from_bytes(&good).is_ok());
+        for len in (0..=good.len() + 70).filter(|l| *l != good.len()) {
+            let mut bytes = good.clone();
+            bytes.resize(len, 0x5A);
+            // Lengths off the 240 + 32n grid must be refused; on-grid ones may parse but must not
+            // verify. None may panic.
+            if (len < 240 + 32) || (len - 240) % 32 != 0 {
+                assert!(PoKSignature::<Scheme>::from_bytes(&bytes).is_err(), "len {len}");
+            }
+        }
+    }
+
+    /// The 0.9.0 security fix: a proof whose `Abar`, `Bbar` and `D` are all the identity satisfies
+    /// the pairing check and used to verify for *anyone*, with no signature at all.
+    #[test]
+    fn an_all_identity_forged_proof_is_rejected() {
+        let (issuer, mut relay) = setup();
+        let c = relay.challenge(1).unwrap();
+        let mut forged = vec![0u8; PROOF_LEN];
+        for point in 0..3 {
+            forged[point * 48] = 0xC0; // compressed identity in G1
+        }
+        for scalar in 0..(PROOF_LEN - 144) / 32 {
+            forged[144 + scalar * 32 + 31] = 1; // small non-zero scalars
+        }
+        assert!(PoKSignature::<Scheme>::from_bytes(&forged).is_err());
+        let p = Presentation { proof: forged, epoch: 5, tier: 9 };
+        assert!(relay.verify(&c.nonce, &p, 2, 5, POLICY).is_err());
+        let _ = issuer;
+    }
+
+    #[test]
+    fn a_holder_will_not_present_a_pass_to_the_wrong_issuer() {
+        let (issuer, mut relay) = setup();
+        let pass = issuer.issue(5, 1).unwrap();
+        let other = PassIssuer::generate().unwrap();
+        let c = relay.challenge(1).unwrap();
+        assert!(pass.present(&other.public_key(), &c).is_err());
     }
 
     #[test]

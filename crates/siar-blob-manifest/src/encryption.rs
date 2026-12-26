@@ -22,9 +22,9 @@
 //! ciphertext, `AttachmentKey`'s equivalent role played here by
 //! [`crate::ids::BlobEncryptionKey`].
 
-use chacha20poly1305::aead::{Aead, KeyInit, OsRng};
+use chacha20poly1305::aead::{Aead, KeyInit};
+use rand_core::{OsRng, RngCore};
 use chacha20poly1305::{ChaCha20Poly1305, Nonce};
-use rand_core::RngCore;
 
 use crate::descriptor::{EncryptionAlgorithm, EncryptionDescriptor};
 use crate::ids::BlobEncryptionKey;
@@ -71,7 +71,7 @@ pub fn encrypt_blob(
 ) -> Result<(Vec<u8>, EncryptionDescriptor), EncryptionError> {
     let mut nonce_bytes = [0u8; NONCE_LEN];
     OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce_bytes)).expect("fixed-length AEAD input");
 
     let sealed = cipher(key)
         .encrypt(nonce, plaintext)
@@ -107,7 +107,7 @@ pub fn decrypt_blob(
         });
     }
     let (nonce_bytes, sealed) = ciphertext.split_at(NONCE_LEN);
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(nonce_bytes)).expect("fixed-length AEAD input");
     cipher(key)
         .decrypt(nonce, sealed)
         .map_err(|_| EncryptionError::DecryptionFailed)

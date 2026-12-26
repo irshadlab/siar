@@ -17,6 +17,36 @@ use zeroize::Zeroize;
 /// reusing one Curve25519 key for both roles — that reuse is a known
 /// footgun (signing and DH key reuse can leak key material across
 /// protocols) and the extra key costs nothing at this scale.
+/// A fresh Ed25519 signing key from the OS RNG.
+///
+/// ed25519-dalek 3's `SigningKey::generate` takes a `rand_core` 0.10 RNG while this workspace's
+/// `OsRng` is 0.6, so the 32-byte seed is drawn here and the key built from it (which is all
+/// `generate` does). The temporary copy is wiped.
+#[must_use]
+pub fn random_signing_key() -> SigningKey {
+    use rand_core::RngCore;
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let key = SigningKey::from_bytes(&seed);
+    seed.zeroize();
+    key
+}
+
+/// A fresh X25519 secret from the OS RNG.
+///
+/// x25519-dalek 3's `random_from_rng` takes a `rand_core` 0.10 RNG while this workspace's
+/// `OsRng` is `rand_core` 0.6, so the 32 secret bytes are drawn here and handed over (X25519
+/// clamps internally, exactly as `random_from_rng` relies on). The temporary copy is wiped.
+#[must_use]
+pub fn random_x25519_secret() -> StaticSecret {
+    use rand_core::RngCore;
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let secret = StaticSecret::from(seed);
+    seed.zeroize();
+    secret
+}
+
 pub struct DeviceIdentity {
     signing_key: SigningKey,
     x25519_secret: StaticSecret,
@@ -33,8 +63,8 @@ impl DeviceIdentity {
             // requires `&mut R` (confirmed against a real compile
             // error when this line was mistakenly changed too: "expected
             // `&mut _`, found `OsRng`"), so it keeps its borrow.
-            signing_key: SigningKey::generate(&mut OsRng),
-            x25519_secret: StaticSecret::random_from_rng(OsRng),
+            signing_key: random_signing_key(),
+            x25519_secret: random_x25519_secret(),
         }
     }
 

@@ -8,10 +8,10 @@
 
 use crate::{identity::DeviceIdentity, CryptoError};
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, OsRng as AeadOsRng},
+    aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
 };
-use rand_core::RngCore;
+use rand_core::{OsRng as AeadOsRng, RngCore};
 use x25519_dalek::PublicKey as X25519PublicKey;
 
 const NONCE_LEN: usize = 12;
@@ -40,7 +40,7 @@ impl Session {
     pub fn encrypt(&self, plaintext: &[u8]) -> Result<Vec<u8>, CryptoError> {
         let mut nonce_bytes = [0u8; NONCE_LEN];
         AeadOsRng.fill_bytes(&mut nonce_bytes);
-        let nonce = Nonce::from_slice(&nonce_bytes);
+        let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce_bytes)).expect("fixed-length AEAD input");
         let ciphertext = self
             .cipher
             .encrypt(nonce, plaintext)
@@ -56,7 +56,7 @@ impl Session {
             return Err(CryptoError::DecryptionFailed);
         }
         let (nonce_bytes, ciphertext) = framed.split_at(NONCE_LEN);
-        let nonce = Nonce::from_slice(nonce_bytes);
+        let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(nonce_bytes)).expect("fixed-length AEAD input");
         self.cipher
             .decrypt(nonce, ciphertext)
             .map_err(|_| CryptoError::DecryptionFailed)

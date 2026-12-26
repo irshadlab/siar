@@ -199,7 +199,7 @@ impl CallKeys {
     fn nonce(seq: u64) -> Nonce {
         let mut n = [0u8; 12];
         n[4..].copy_from_slice(&seq.to_be_bytes());
-        *Nonce::from_slice(&n)
+        Nonce::try_from(AsRef::<[u8]>::as_ref(&n)).expect("fixed-length AEAD input")
     }
 
     pub fn seal(&mut self, stream: StreamKind, timestamp: u32, plaintext: &[u8]) -> Result<Vec<u8>, KeyError> {
@@ -220,7 +220,7 @@ impl CallKeys {
         header[10..18].copy_from_slice(&seq.to_be_bytes());
         header[18..22].copy_from_slice(&timestamp.to_be_bytes());
         let aad = self.aad(&header, self.sender_of(true));
-        let cipher = ChaCha20Poly1305::new(Key::from_slice(&self.cur.keys[si][send_dir][..]));
+        let cipher = ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&self.cur.keys[si][send_dir][..])).expect("fixed-length AEAD input"));
         let ct = cipher.encrypt(&Self::nonce(seq), Payload { msg: plaintext, aad: &aad }).map_err(|_| KeyError::AuthFailed)?;
         let mut out = Vec::with_capacity(HEADER_LEN + ct.len());
         out.extend_from_slice(&header);
@@ -267,7 +267,7 @@ impl CallKeys {
             return Err(KeyError::TooOld);
         }
         let aad = self.aad(header, self.sender_of(false));
-        let cipher = ChaCha20Poly1305::new(Key::from_slice(&gen.keys[si][recv_dir][..]));
+        let cipher = ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&gen.keys[si][recv_dir][..])).expect("fixed-length AEAD input"));
         let plaintext = cipher.decrypt(&Self::nonce(seq), Payload { msg: body, aad: &aad }).map_err(|_| KeyError::AuthFailed)?;
 
         // Authenticated. Now (and only now) touch state.

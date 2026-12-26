@@ -1,9 +1,19 @@
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
 use crate::error::IdentityError;
+
+/// A fresh Ed25519 signing key from the OS RNG. ed25519-dalek 3's `SigningKey::generate` takes a
+/// `rand_core` 0.10 RNG while this crate's `OsRng` is 0.6, so the seed is drawn here and wiped.
+pub(crate) fn random_signing_key() -> SigningKey {
+    let mut seed = [0u8; 32];
+    OsRng.fill_bytes(&mut seed);
+    let key = SigningKey::from_bytes(&seed);
+    seed.zeroize();
+    key
+}
 
 /// §5 "Account Identity", §6 "Root Key Strategy": the account's durable
 /// logical principal is anchored by a root signing key that is used
@@ -22,7 +32,7 @@ pub struct RootIdentityKey {
 impl RootIdentityKey {
     pub fn generate() -> Self {
         Self {
-            signing_key: SigningKey::generate(&mut OsRng),
+            signing_key: random_signing_key(),
         }
     }
 

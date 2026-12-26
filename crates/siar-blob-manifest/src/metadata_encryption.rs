@@ -29,8 +29,8 @@
 //! doubling the key-management surface for a single blob.
 
 use chacha20poly1305::aead::{Aead, Payload};
-use chacha20poly1305::{aead::KeyInit, aead::OsRng, ChaCha20Poly1305, Nonce};
-use rand_core::RngCore;
+use chacha20poly1305::{aead::KeyInit, ChaCha20Poly1305, Nonce};
+use rand_core::{OsRng, RngCore};
 
 use crate::descriptor::FileMetadata;
 use crate::encryption::EncryptionError;
@@ -65,7 +65,7 @@ pub fn encrypt_file_metadata(
 
     let mut nonce_bytes = [0u8; NONCE_LEN];
     OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce_bytes)).expect("fixed-length AEAD input");
 
     let sealed = cipher(key)
         .encrypt(
@@ -100,7 +100,7 @@ pub fn decrypt_file_metadata(
         });
     }
     let (nonce_bytes, sealed) = ciphertext.split_at(NONCE_LEN);
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(nonce_bytes)).expect("fixed-length AEAD input");
 
     let plaintext = cipher(key)
         .decrypt(

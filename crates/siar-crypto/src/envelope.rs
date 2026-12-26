@@ -159,7 +159,7 @@ pub fn encrypt_envelope(
         epoch,
     );
     let nonce_bytes = derive_nonce(epoch, counter)?;
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce_bytes)).expect("fixed-length AEAD input");
 
     let sealed = cipher
         .encrypt(
@@ -215,7 +215,7 @@ pub fn decrypt_envelope(
         envelope.epoch,
     );
     let nonce_bytes = derive_nonce(envelope.epoch, envelope.counter)?;
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce_bytes)).expect("fixed-length AEAD input");
 
     let mut sealed = Vec::with_capacity(envelope.ciphertext.len() + TAG_LEN);
     sealed.extend_from_slice(&envelope.ciphertext);

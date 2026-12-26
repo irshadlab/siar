@@ -10,7 +10,7 @@
 //! | [`hybrid`] | `ml-dsa` 0.1 (RustCrypto, FIPS 204) + `ed25519-dalek` 2 | `ml-dsa`: **never independently audited** (its own README says so); dalek: widely reviewed |
 //! | [`bls_audit`] | `blsful` 4.2 (pure-Rust `bls12_381_plus` backend; the default C `blst` backend is OFF) | **audited by Kudelski Security** (no significant findings), maintained; **not** re-audited for the `rust` backend feature choice |
 //! | [`ceremony`] | `argon2` + `chacha20poly1305` (RustCrypto) around the FROST rounds | passphrase-sealed share files; no new primitive |
-//! | [`bbs_relay`] | `zkryptium` 0.8 (IETF BBS draft-14, on `bls12_381_plus`) | **no audit found**; actively maintained |
+//! | [`bbs_relay`] | `zkryptium` 0.9 (IETF BBS draft-15, on `bls12_381_plus`) | **no audit found**; actively maintained |
 //!
 //! The two **unaudited** rows are named here, not hidden: `ml-dsa` and the
 //! BBS stack. The hybrid construction limits the blast radius of the first

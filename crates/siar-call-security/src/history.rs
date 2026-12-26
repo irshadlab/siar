@@ -35,8 +35,8 @@ impl HistoryVault {
         let mut aad = DOMAIN.to_vec();
         aad.push(kind);
         aad.extend_from_slice(call.as_bytes());
-        let ct = ChaCha20Poly1305::new(Key::from_slice(&self.key[..]))
-            .encrypt(Nonce::from_slice(&nonce), Payload { msg: plain, aad: &aad })
+        let ct = ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&self.key[..])).expect("fixed-length AEAD input"))
+            .encrypt(&Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce)).expect("fixed-length AEAD input"), Payload { msg: plain, aad: &aad })
             .expect("AEAD encrypt cannot fail for in-memory buffers");
         // call id travels in the clear so records can be indexed without decrypting; it is
         // authenticated through the AAD, so swapping it is detected.
@@ -59,8 +59,8 @@ impl HistoryVault {
         let mut aad = DOMAIN.to_vec();
         aad.push(rec[0]);
         aad.extend_from_slice(call.as_bytes());
-        let plain = ChaCha20Poly1305::new(Key::from_slice(&self.key[..]))
-            .decrypt(Nonce::from_slice(&rec[17..29]), Payload { msg: &rec[29..], aad: &aad })
+        let plain = ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&self.key[..])).expect("fixed-length AEAD input"))
+            .decrypt(&Nonce::try_from(AsRef::<[u8]>::as_ref(&rec[17..29])).expect("fixed-length AEAD input"), Payload { msg: &rec[29..], aad: &aad })
             .map_err(|_| VaultError::Tampered)?;
         Ok((call, plain))
     }

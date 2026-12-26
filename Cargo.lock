@@ -312,7 +312,7 @@ dependencies = [
  "ndk-context",
  "ndk-sys",
  "num_enum",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -453,9 +453,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c3610892ee6e0cbce8ae2700349fcf8f98adb0dbfbee85aec3c9179d29cc072"
 dependencies = [
  "base64ct",
- "blake2",
+ "blake2 0.10.6",
  "cpufeatures 0.2.17",
- "password-hash",
+ "password-hash 0.5.0",
+]
+
+[[package]]
+name = "argon2"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "134c52ddac6d63c576bef8168db10c83c49c26444ecbc68060fef078925a901c"
+dependencies = [
+ "base64ct",
+ "blake2 0.11.0",
+ "cpufeatures 0.3.0",
+ "password-hash 0.6.1",
 ]
 
 [[package]]
@@ -770,7 +782,7 @@ dependencies = [
  "num-traits",
  "pastey 0.1.1",
  "rayon",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "v_frame",
  "y4m",
 ]
@@ -1013,6 +1025,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f"
+dependencies = [
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "blake3"
 version = "1.8.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1077,31 +1098,13 @@ dependencies = [
 
 [[package]]
 name = "bls12_381_plus"
-version = "0.8.18"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fa37cf2a8c96054d2dc3d708efe35cc0347014af0d30b86c736b4388ff8491c"
-dependencies = [
- "arrayref",
- "elliptic-curve 0.13.8",
- "ff 0.13.1",
- "group 0.13.0",
- "hex",
- "pairing",
- "rand_core 0.6.4",
- "serde",
- "sha2 0.10.9",
- "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "bls12_381_plus"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eeda020c6b2db0a07b28ac79084080cb00bc14cb169b0d18f248bb9acb2876f4"
 dependencies = [
  "arrayref",
  "elliptic-curve 0.14.3",
+ "elliptic-curve-tools",
  "ff 0.13.1",
  "ff 0.14.0",
  "group 0.13.0",
@@ -1111,7 +1114,7 @@ dependencies = [
  "pairing",
  "rand_core 0.6.4",
  "serde",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "subtle",
  "zeroize",
 ]
@@ -1122,17 +1125,17 @@ version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c4b29a676e7bcc3b174652d1cfc4a7d2fc7adb0296b89828e5b1c39974d9bf2e"
 dependencies = [
- "bls12_381_plus 0.10.0",
+ "bls12_381_plus",
  "hash2curve",
  "hkdf 0.13.0",
  "merlin",
- "rand 0.10.2",
+ "rand 0.10.5",
  "serde",
  "serde_bare",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "shake",
  "subtle",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "unsigned-varint",
  "vsss-rs",
  "zeroize",
@@ -1286,7 +1289,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -1374,6 +1377,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d524456ba66e72eb8b115ff89e01e497f8e6d11d78b70b1aa13c0fbd97540a81"
 dependencies = [
  "cfg-if",
+ "cipher 0.5.3",
  "cpufeatures 0.3.0",
  "rand_core 0.10.1",
 ]
@@ -1387,8 +1391,20 @@ dependencies = [
  "aead 0.5.2",
  "chacha20 0.9.1",
  "cipher 0.4.4",
- "poly1305",
+ "poly1305 0.8.0",
  "zeroize",
+]
+
+[[package]]
+name = "chacha20poly1305"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb"
+dependencies = [
+ "aead 0.6.1",
+ "chacha20 0.10.1",
+ "cipher 0.5.3",
+ "poly1305 0.9.1",
 ]
 
 [[package]]
@@ -1542,7 +1558,7 @@ version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fa961b519f0b462e3a3b4a34b64d119eeaca1d59af726fe450bbba07a9fc0a1"
 dependencies = [
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -1716,7 +1732,7 @@ checksum = "ee3344d349528f449816cfa85e558c439bdca5a6d8a738cfb21e69f0b2b1952f"
 dependencies = [
  "hax-lib",
  "pastey 0.2.3",
- "rand 0.10.2",
+ "rand 0.10.5",
 ]
 
 [[package]]
@@ -2575,7 +2591,7 @@ dependencies = [
  "ed25519 3.0.0",
  "rand_core 0.10.1",
  "serde",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "signature 3.0.0",
  "subtle",
  "zeroize",
@@ -2634,7 +2650,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7a0d5e534f103b079a71ef1d66c6e62c89413f1b62709ca11f744429b4afe5b4"
 dependencies = [
  "elliptic-curve 0.14.3",
+ "ff 0.13.1",
+ "group 0.13.0",
  "heapless 0.9.3",
+ "rand_core 0.10.1",
  "serde",
  "serdect 0.4.3",
 ]
@@ -2823,7 +2842,7 @@ dependencies = [
  "cfg-if",
  "document-features",
  "num-traits",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -3106,7 +3125,7 @@ dependencies = [
  "rand_core 0.6.4",
  "serde",
  "serdect 0.2.0",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "visibility",
  "zeroize",
  "zeroize_derive",
@@ -3525,7 +3544,7 @@ dependencies = [
  "hashbrown 0.16.1",
  "log",
  "presser",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "windows",
 ]
 
@@ -3782,8 +3801,8 @@ dependencies = [
  "ipnet",
  "jni 0.22.4",
  "once_cell",
- "rand 0.10.2",
- "thiserror 2.0.19",
+ "rand 0.10.5",
+ "thiserror 2.0.24",
  "tinyvec",
  "tracing",
  "url",
@@ -3863,7 +3882,7 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2c461da2e0c9c93d875b597f0c78214fb0d2d5c57834b2ef2a2fa057fa20e24"
 dependencies = [
- "rand 0.10.2",
+ "rand 0.10.5",
  "zeroize",
 ]
 
@@ -3879,7 +3898,7 @@ dependencies = [
  "libcrux-hkdf",
  "libcrux-kem",
  "libcrux-traits",
- "rand 0.10.2",
+ "rand 0.10.5",
  "rand_chacha 0.10.0",
  "rand_core 0.10.1",
  "zeroize",
@@ -3892,17 +3911,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a606ac19851da841862ef5f39d26d6227bfcfb4047417801a66c1f6e6652d71"
 dependencies = [
  "aes-gcm 0.10.3",
- "chacha20poly1305",
+ "chacha20poly1305 0.10.1",
  "hkdf 0.13.0",
  "hpke-rs-crypto",
  "k256",
  "ml-kem",
  "p256",
  "p384",
- "rand 0.10.2",
+ "rand 0.10.5",
  "rand_chacha 0.10.0",
  "rand_core 0.10.1",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "subtle",
  "x-wing",
  "x25519-dalek 2.0.1",
@@ -4570,8 +4589,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "log",
- "rand 0.10.2",
- "thiserror 2.0.19",
+ "rand 0.10.5",
+ "thiserror 2.0.24",
  "tokio",
  "url",
  "xml-rs",
@@ -4770,7 +4789,7 @@ dependencies = [
  "pin-project",
  "portable-atomic",
  "portmapper",
- "rand 0.10.2",
+ "rand 0.10.5",
  "reqwest",
  "rustc-hash 2.1.3",
  "rustls",
@@ -4800,7 +4819,7 @@ dependencies = [
  "ed25519-dalek 3.0.0",
  "getrandom 0.4.3",
  "n0-error",
- "rand 0.10.2",
+ "rand 0.10.5",
  "serde",
  "tracing",
  "url",
@@ -4821,7 +4840,7 @@ dependencies = [
  "n0-error",
  "n0-future",
  "portable-atomic",
- "rand 0.10.2",
+ "rand 0.10.5",
  "rustls",
  "simple-dns",
  "strum",
@@ -4905,7 +4924,7 @@ dependencies = [
  "percent-encoding",
  "pin-project",
  "postcard",
- "rand 0.10.2",
+ "rand 0.10.5",
  "reqwest",
  "rustls",
  "rustls-pki-types",
@@ -4989,7 +5008,7 @@ dependencies = [
  "jni-sys 0.4.1",
  "log",
  "simd_cesu8",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "walkdir",
  "windows-link",
 ]
@@ -5210,7 +5229,7 @@ checksum = "4a227590b89ff55ce7cd97b5a7468c82d231db8f3b890bb4d4fb6d271e7524d7"
 dependencies = [
  "libcrux-curve25519",
  "libcrux-p256",
- "rand 0.10.2",
+ "rand 0.10.5",
  "tls_codec",
 ]
 
@@ -5265,7 +5284,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "860985647c344b7357ce950bf8e13f076db47df36132d49b48a6fff30abe5be6"
 dependencies = [
  "libcrux-hmac",
- "rand 0.10.2",
+ "rand 0.10.5",
 ]
 
 [[package]]
@@ -5290,7 +5309,7 @@ dependencies = [
  "libcrux-p256",
  "libcrux-sha3",
  "libcrux-traits",
- "rand 0.10.2",
+ "rand 0.10.5",
 ]
 
 [[package]]
@@ -5315,7 +5334,7 @@ dependencies = [
  "libcrux-secrets",
  "libcrux-sha3",
  "libcrux-traits",
- "rand 0.10.2",
+ "rand 0.10.5",
  "tls_codec",
 ]
 
@@ -5391,7 +5410,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3fa7a21e8c2e8baa8b40f0b176740f2ca4baadd79d1b00e48d6b1e363c42085a"
 dependencies = [
  "libcrux-secrets",
- "rand 0.10.2",
+ "rand 0.10.5",
 ]
 
 [[package]]
@@ -5587,7 +5606,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7755f08423275157ad1680aaecc9ccb7e0cc633da3240fea2d1522935cc15c72"
 dependencies = [
  "lyon_path",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -5764,7 +5783,7 @@ dependencies = [
  "kem",
  "module-lattice",
  "rand_core 0.10.1",
- "sha3 0.12.0",
+ "sha3",
  "shake",
  "zeroize",
 ]
@@ -5805,7 +5824,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
  "png",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "windows-sys 0.61.2",
 ]
 
@@ -5828,7 +5847,7 @@ dependencies = [
  "n0-error",
  "n0-future",
  "ndk-context",
- "rand 0.10.2",
+ "rand 0.10.5",
  "reqwest",
  "rustc-hash 2.1.3",
  "rustls",
@@ -5916,7 +5935,7 @@ dependencies = [
  "once_cell",
  "rustc-hash 1.1.0",
  "spirv",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "unicode-ident",
 ]
 
@@ -5929,7 +5948,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "indexmap 2.14.0",
  "rustc-hash 1.1.0",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -6023,7 +6042,7 @@ dependencies = [
  "log",
  "netlink-packet-core",
  "netlink-sys",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -6159,7 +6178,7 @@ dependencies = [
  "rustc-hash 2.1.3",
  "rustls",
  "socket2",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tokio-stream",
  "tracing",
@@ -6180,14 +6199,14 @@ dependencies = [
  "identity-hash",
  "lru-slab",
  "ml-kem",
- "rand 0.10.2",
+ "rand 0.10.5",
  "rand_pcg",
  "ring",
  "rustc-hash 2.1.3",
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tinyvec",
  "tracing",
  "web-time",
@@ -6819,7 +6838,7 @@ dependencies = [
  "rayon",
  "serde",
  "serde_bytes",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tls_codec",
  "zeroize",
 ]
@@ -6859,7 +6878,7 @@ dependencies = [
  "libcrux-traits",
  "openmls_memory_storage",
  "openmls_traits",
- "rand 0.10.2",
+ "rand 0.10.5",
  "tls_codec",
 ]
 
@@ -6874,7 +6893,7 @@ dependencies = [
  "openmls_traits",
  "serde",
  "serde_json",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -6885,7 +6904,7 @@ checksum = "36bf3fe824ead6e81d22f49a9cd7feffca3494979fac14c1248e19516e3625f1"
 dependencies = [
  "aes 0.8.4",
  "aes-gcm 0.10.3",
- "chacha20poly1305",
+ "chacha20poly1305 0.10.1",
  "ed25519-dalek 2.2.0",
  "fpe",
  "hkdf 0.13.0",
@@ -6901,8 +6920,8 @@ dependencies = [
  "rand_chacha 0.3.1",
  "rand_core 0.10.1",
  "rand_core 0.6.4",
- "sha2 0.11.0",
- "thiserror 2.0.19",
+ "sha2 0.11.3",
+ "thiserror 2.0.24",
  "tls_codec",
 ]
 
@@ -6915,7 +6934,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -7168,6 +7187,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "password-hash"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aab41826031698d6ffcd9cff78ef56ef998e39dc7e5067cdfebe373842d4723b"
+dependencies = [
+ "getrandom 0.4.3",
+ "phc",
+]
+
+[[package]]
 name = "paste"
 version = "1.0.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7223,6 +7252,17 @@ checksum = "e9567389417feee6ce15dd6527a8a1ecac205ef62c2932bcf3d9f6fc5b78b414"
 dependencies = [
  "futures",
  "rustc_version",
+]
+
+[[package]]
+name = "phc"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "44dc769b75f93afdddd8c7fa12d685292ddeff1e66f7f0f3a234cf1818afe892"
+dependencies = [
+ "base64ct",
+ "ctutils",
+ "getrandom 0.4.3",
 ]
 
 [[package]]
@@ -7407,6 +7447,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "poly1305"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
+dependencies = [
+ "cpufeatures 0.3.0",
+ "universal-hash 0.6.1",
+]
+
+[[package]]
 name = "polycool"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7473,7 +7523,7 @@ dependencies = [
  "n0-future",
  "netwatch",
  "num_enum",
- "rand 0.10.2",
+ "rand 0.10.5",
  "serde",
  "smallvec",
  "socket2",
@@ -7751,17 +7801,6 @@ checksum = "019b4b213425016d7d84a153c4c73afb0946fbb4840e4eece7ba8848b9d6da22"
 
 [[package]]
 name = "rand"
-version = "0.8.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
-dependencies = [
- "libc",
- "rand_chacha 0.3.1",
- "rand_core 0.6.4",
-]
-
-[[package]]
-name = "rand"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b9ef1d0d795eb7d84685bca4f72f3649f064e6641543d3a8c415898726a57b41"
@@ -7772,9 +7811,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.2"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7f5fa3a058cd35567ef9bfa5e75732bee0f9e4c55fa90477bef2dfcdbc4be80"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20 0.10.1",
  "getrandom 0.4.3",
@@ -7889,7 +7928,7 @@ dependencies = [
  "rand 0.9.5",
  "rand_chacha 0.9.0",
  "simd_helpers",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "v_frame",
  "wasm-bindgen",
 ]
@@ -8044,7 +8083,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
 ]
 
 [[package]]
@@ -8070,7 +8109,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "siphasher",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "time",
  "toml",
  "url",
@@ -8767,23 +8806,13 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.0"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.0",
  "digest 0.11.3",
-]
-
-[[package]]
-name = "sha3"
-version = "0.10.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77fd7028345d415a4034cf8777cd4f8ab1851274233b45f84e3d955502d93874"
-dependencies = [
- "digest 0.10.7",
- "keccak 0.1.6",
 ]
 
 [[package]]
@@ -8834,7 +8863,7 @@ name = "siar-abuse"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -8846,7 +8875,7 @@ dependencies = [
  "iroh",
  "postcard",
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "workspace-hack",
@@ -8909,7 +8938,7 @@ dependencies = [
  "siar-ui-model",
  "siar-ui-state",
  "siar-voice-message",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "uuid",
@@ -8920,12 +8949,12 @@ dependencies = [
 name = "siar-backup"
 version = "0.1.0"
 dependencies = [
- "argon2",
- "chacha20poly1305",
+ "argon2 0.6.0",
+ "chacha20poly1305 0.11.0",
  "postcard",
  "rand_core 0.6.4",
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
  "zeroize",
 ]
@@ -8937,7 +8966,7 @@ dependencies = [
  "base64 0.23.1",
  "blake3",
  "bytes",
- "chacha20poly1305",
+ "chacha20poly1305 0.11.0",
  "flate2",
  "postcard",
  "proptest",
@@ -8946,7 +8975,7 @@ dependencies = [
  "siar-domain",
  "siar-event-log",
  "stoolap",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "uuid",
  "workspace-hack",
@@ -8957,7 +8986,7 @@ dependencies = [
 name = "siar-call-adapters"
 version = "0.1.0"
 dependencies = [
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek 3.0.0",
  "siar-call-core",
  "siar-call-protocol",
  "siar-call-security",
@@ -8965,7 +8994,7 @@ dependencies = [
  "siar-domain",
  "siar-identity-multidevice",
  "siar-storage",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tracing",
  "workspace-hack",
 ]
@@ -8986,7 +9015,7 @@ dependencies = [
  "siar-media-av1",
  "siar-media-core",
  "siar-storage",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tracing",
  "uuid",
  "workspace-hack",
@@ -9000,7 +9029,7 @@ dependencies = [
  "serde",
  "siar-call-protocol",
  "siar-domain",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tracing",
  "workspace-hack",
 ]
@@ -9014,7 +9043,7 @@ dependencies = [
  "siar-call-adapters",
  "siar-domain",
  "siar-transport",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "workspace-hack",
@@ -9040,7 +9069,7 @@ dependencies = [
  "postcard",
  "serde",
  "siar-domain",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "uuid",
  "workspace-hack",
 ]
@@ -9078,8 +9107,8 @@ name = "siar-call-security"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "chacha20poly1305",
- "ed25519-dalek 2.2.0",
+ "chacha20poly1305 0.11.0",
+ "ed25519-dalek 3.0.0",
  "postcard",
  "proptest",
  "rand_core 0.6.4",
@@ -9091,9 +9120,9 @@ dependencies = [
  "siar-domain",
  "siar-media-av1",
  "siar-media-core",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
- "x25519-dalek 2.0.1",
+ "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
@@ -9104,7 +9133,7 @@ dependencies = [
  "siar-domain",
  "siar-media-android",
  "siar-media-core",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tokio-util",
  "tracing",
@@ -9120,7 +9149,7 @@ dependencies = [
  "proptest",
  "rand_core 0.6.4",
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -9160,7 +9189,7 @@ dependencies = [
  "siar-event-log",
  "siar-power",
  "siar-routing-policy",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "uuid",
  "workspace-hack",
 ]
@@ -9171,16 +9200,16 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "bytes",
- "chacha20poly1305",
- "ed25519-dalek 2.2.0",
+ "chacha20poly1305 0.11.0",
+ "ed25519-dalek 3.0.0",
  "postcard",
  "rand_core 0.6.4",
  "serde",
  "siar-domain",
  "siar-identity-multidevice",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
- "x25519-dalek 2.0.1",
+ "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
@@ -9188,10 +9217,10 @@ dependencies = [
 name = "siar-crypto-advanced"
 version = "0.1.0"
 dependencies = [
- "argon2",
+ "argon2 0.5.3",
  "blsful",
- "chacha20poly1305",
- "ed25519-dalek 2.2.0",
+ "chacha20poly1305 0.11.0",
+ "ed25519-dalek 3.0.0",
  "frost-ed25519",
  "getrandom 0.4.3",
  "ml-dsa",
@@ -9199,7 +9228,7 @@ dependencies = [
  "sha2 0.10.9",
  "siar-domain",
  "siar-identity-multidevice",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
  "zeroize",
  "zkryptium",
@@ -9217,7 +9246,7 @@ dependencies = [
  "ron",
  "serde",
  "siar-domain",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tls_codec",
  "workspace-hack",
 ]
@@ -9280,7 +9309,7 @@ version = "0.1.0"
 dependencies = [
  "postcard",
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "uuid",
  "workspace-hack",
 ]
@@ -9299,7 +9328,7 @@ dependencies = [
  "siar-power",
  "siar-resource-limits",
  "siar-routing-policy",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "uuid",
  "workspace-hack",
@@ -9311,7 +9340,7 @@ version = "0.1.0"
 dependencies = [
  "siar-dtn-bundle",
  "siar-event-log",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "workspace-hack",
@@ -9325,7 +9354,7 @@ dependencies = [
  "serde",
  "siar-domain",
  "siar-event-log",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "uuid",
  "workspace-hack",
 ]
@@ -9362,7 +9391,7 @@ dependencies = [
  "siar-domain",
  "siar-emergency",
  "siar-event-log",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "workspace-hack",
@@ -9380,7 +9409,7 @@ dependencies = [
  "siar-domain",
  "siar-startup-recovery",
  "stoolap",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "uuid",
  "workspace-hack",
@@ -9417,7 +9446,7 @@ dependencies = [
  "siar-blob-manifest",
  "siar-domain",
  "siar-event-log",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "uuid",
@@ -9435,7 +9464,7 @@ dependencies = [
  "siar-domain",
  "siar-event-log",
  "siar-file-transfer-service",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "uuid",
@@ -9450,7 +9479,7 @@ dependencies = [
  "siar-domain",
  "siar-event-log",
  "siar-identity-multidevice",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "workspace-hack",
 ]
@@ -9460,15 +9489,15 @@ name = "siar-identity-multidevice"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek 3.0.0",
  "postcard",
  "rand_core 0.6.4",
  "serde",
  "siar-domain",
  "siar-event-log",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
- "x25519-dalek 2.0.1",
+ "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
@@ -9496,7 +9525,7 @@ dependencies = [
  "siar-media-core",
  "siar-voice-message",
  "sonora",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tokio-util",
  "tracing",
@@ -9522,7 +9551,7 @@ dependencies = [
  "jpeg-encoder",
  "libc",
  "siar-media-core",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tracing",
  "v4l",
  "workspace-hack",
@@ -9551,7 +9580,7 @@ version = "0.1.0"
 dependencies = [
  "image",
  "siar-domain",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -9623,12 +9652,12 @@ dependencies = [
  "siar-storage",
  "siar-transport",
  "stoolap",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "uuid",
  "workspace-hack",
- "x25519-dalek 2.0.1",
+ "x25519-dalek 3.0.0",
  "zeroize",
 ]
 
@@ -9638,7 +9667,7 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "workspace-hack",
 ]
@@ -9648,12 +9677,12 @@ name = "siar-protocol"
 version = "0.1.0"
 dependencies = [
  "bytes",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek 3.0.0",
  "postcard",
  "serde",
  "siar-crypto",
  "siar-domain",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -9662,7 +9691,7 @@ name = "siar-protocol-ext"
 version = "0.1.0"
 dependencies = [
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "workspace-hack",
 ]
@@ -9673,7 +9702,7 @@ version = "0.1.0"
 dependencies = [
  "siar-domain",
  "siar-event-log",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "workspace-hack",
 ]
@@ -9689,7 +9718,7 @@ dependencies = [
  "siar-domain",
  "siar-power",
  "siar-protocol-ext",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -9699,7 +9728,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap 4.6.7",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek 3.0.0",
  "postcard",
  "siar-crypto-advanced",
  "siar-runtime",
@@ -9715,7 +9744,7 @@ dependencies = [
  "siar-identity-multidevice",
  "siar-power",
  "siar-protocol-ext",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "uuid",
  "workspace-hack",
 ]
@@ -9725,7 +9754,7 @@ name = "siar-runtime"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "ed25519-dalek 2.2.0",
+ "ed25519-dalek 3.0.0",
  "interprocess",
  "postcard",
  "rustix 1.1.4",
@@ -9734,7 +9763,7 @@ dependencies = [
  "service-manager",
  "siar-power",
  "siar-resource-limits",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tokio-util",
  "toml",
@@ -9749,7 +9778,7 @@ name = "siar-startup-recovery"
 version = "0.1.0"
 dependencies = [
  "proptest",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "workspace-hack",
 ]
@@ -9761,7 +9790,7 @@ dependencies = [
  "base64 0.23.1",
  "siar-domain",
  "stoolap",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "uuid",
  "workspace-hack",
 ]
@@ -9787,7 +9816,7 @@ dependencies = [
  "n0-future",
  "siar-domain",
  "siar-protocol",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
  "workspace-hack",
@@ -9797,7 +9826,7 @@ dependencies = [
 name = "siar-transport-ble"
 version = "0.1.0"
 dependencies = [
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -9815,7 +9844,7 @@ name = "siar-transport-bluetooth-classic"
 version = "0.1.0"
 dependencies = [
  "jni 0.21.1",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -9885,7 +9914,7 @@ dependencies = [
  "siar-runtime",
  "siar-ui-model",
  "siar-ui-state",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tokio-util",
  "tracing",
@@ -9896,7 +9925,7 @@ dependencies = [
 name = "siar-voice-message"
 version = "0.1.0"
 dependencies = [
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "workspace-hack",
 ]
 
@@ -10128,7 +10157,7 @@ dependencies = [
  "log",
  "memmap2",
  "rustix 1.1.4",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -10434,7 +10463,7 @@ dependencies = [
  "sha1",
  "sha2 0.10.9",
  "smallvec",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tracing",
  "tracing-subscriber",
  "wasm-bindgen",
@@ -10515,9 +10544,9 @@ checksum = "1b4877f20f064de34b77d79237c9caa37c393590af8ef5a2f3253d59be5a338b"
 dependencies = [
  "acto",
  "hickory-proto",
- "rand 0.10.2",
+ "rand 0.10.5",
  "socket2",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "tokio",
  "tracing",
 ]
@@ -10671,7 +10700,7 @@ version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
 dependencies = [
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "windows",
  "windows-version",
 ]
@@ -10721,11 +10750,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.19"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09a43598840e33d5b0331f38c5e30d13bb11c11210a4b58f0d9b18a5a5eefcd9"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
- "thiserror-impl 2.0.19",
+ "thiserror-impl 2.0.24",
 ]
 
 [[package]]
@@ -10741,9 +10770,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.19"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43cbfe0cf76104d42a574802844187e84a305e531ed54455f11fbde0f10541cd"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -10994,7 +11023,7 @@ dependencies = [
  "getrandom 0.4.3",
  "http",
  "httparse",
- "rand 0.10.2",
+ "rand 0.10.5",
  "ring",
  "rustls-pki-types",
  "sha1_smol",
@@ -11863,7 +11892,7 @@ dependencies = [
  "raw-window-handle",
  "rustc-hash 1.1.0",
  "smallvec",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "wgpu-core-deps-apple",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
@@ -11929,7 +11958,7 @@ dependencies = [
  "renderdoc-sys",
  "smallvec",
  "static_assertions",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "wgpu-naga-bridge",
  "wgpu-types",
  "windows",
@@ -12459,7 +12488,7 @@ dependencies = [
  "futures",
  "log",
  "serde",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "windows",
  "windows-core",
 ]
@@ -12604,7 +12633,7 @@ dependencies = [
  "pharos",
  "rustc_version",
  "send_wrapper",
- "thiserror 2.0.19",
+ "thiserror 2.0.24",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",
@@ -12627,7 +12656,7 @@ checksum = "b51507b887016c3925c84591108dadb8c099f776eb04fec6a60ae3519fee856f"
 dependencies = [
  "kem",
  "ml-kem",
- "sha3 0.12.0",
+ "sha3",
  "shake",
  "x25519-dalek 3.0.0",
 ]
@@ -12684,6 +12713,7 @@ checksum = "e7e8131a03190127fb2263afc72b322ecadae46b6ff8c6f399ff5d02f5559af6"
 dependencies = [
  "curve25519-dalek 5.0.0",
  "rand_core 0.10.1",
+ "zeroize",
 ]
 
 [[package]]
@@ -12966,9 +12996,9 @@ dependencies = [
 
 [[package]]
 name = "zeroize"
-version = "1.9.0"
+version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e13c156562582aa81c60cb29407084cdb54c4164760106ab78e6c5b0858cf64e"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
  "zeroize_derive",
 ]
@@ -13021,20 +13051,23 @@ dependencies = [
 
 [[package]]
 name = "zkryptium"
-version = "0.8.1"
+version = "0.9.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2f1211f530f879121b210992522006d9c5aaddb6017f9529a5b4476986880476"
 dependencies = [
- "bls12_381_plus 0.8.18",
- "digest 0.10.7",
- "elliptic-curve 0.13.8",
- "ff 0.13.1",
- "group 0.13.0",
+ "bls12_381_plus",
+ "digest 0.11.3",
+ "elliptic-curve 0.14.3",
+ "ff 0.14.0",
+ "group 0.14.0",
+ "hash2curve",
  "hex",
- "rand 0.8.8",
+ "rand 0.10.5",
  "serde",
- "serde_json",
- "sha2 0.10.9",
- "sha3 0.10.9",
- "thiserror 2.0.19",
+ "sha2 0.11.3",
+ "shake",
+ "thiserror 2.0.24",
+ "zeroize",
 ]
 
 [[package]]

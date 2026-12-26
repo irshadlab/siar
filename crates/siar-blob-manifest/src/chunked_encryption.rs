@@ -36,8 +36,9 @@
 //! 2³², and the fallback makes that harmless). A peer that only
 //! understands v1 simply fails to decrypt a v2 blob, cleanly.
 
-use chacha20poly1305::aead::{Aead, KeyInit, OsRng, Payload};
-use chacha20poly1305::{AeadCore, ChaCha20Poly1305, Key, Nonce};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use rand_core::{OsRng, RngCore};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use thiserror::Error;
 
 use crate::ids::BlobEncryptionKey;
@@ -74,7 +75,7 @@ pub enum ChunkedError {
 }
 
 fn cipher(key: &BlobEncryptionKey) -> ChaCha20Poly1305 {
-    ChaCha20Poly1305::new(Key::from_slice(&key.0))
+    ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(&key.0)).expect("fixed-length AEAD input"))
 }
 
 fn nonce(prefix: &[u8; PREFIX_LEN], counter: u32, last: bool) -> [u8; 12] {
@@ -133,7 +134,9 @@ impl ChunkedEncryptor {
     pub fn new(key: &BlobEncryptionKey, segment: u32) -> Result<Self, ChunkedError> {
         // A random 96-bit nonce's first 7 bytes serve as the per-blob
         // prefix; the rest of the nonce is the counter and last flag.
-        let n = ChaCha20Poly1305::generate_nonce(&mut OsRng);
+        // aead 0.6 dropped `generate_nonce`; draw the 96 random bits directly.
+        let mut n = [0u8; 12];
+        OsRng.fill_bytes(&mut n);
         let mut prefix = [0u8; PREFIX_LEN];
         prefix.copy_from_slice(&n[..PREFIX_LEN]);
         Self::with_prefix(key, segment, prefix)
@@ -185,7 +188,7 @@ impl ChunkedEncryptor {
         let sealed = self
             .cipher
             .encrypt(
-                Nonce::from_slice(&n),
+                &Nonce::try_from(AsRef::<[u8]>::as_ref(&n)).expect("fixed-length AEAD input"),
                 Payload {
                     msg: plain,
                     aad: &self.header,
@@ -263,7 +266,7 @@ impl ChunkedDecryptor {
         let plain = self
             .cipher
             .decrypt(
-                Nonce::from_slice(&n),
+                &Nonce::try_from(AsRef::<[u8]>::as_ref(&n)).expect("fixed-length AEAD input"),
                 Payload {
                     msg: segment,
                     aad: &self.header,

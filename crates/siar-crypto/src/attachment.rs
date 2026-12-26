@@ -11,10 +11,10 @@
 
 use crate::CryptoError;
 use chacha20poly1305::{
-    aead::{Aead, KeyInit, OsRng},
+    aead::{Aead, KeyInit},
     ChaCha20Poly1305, Nonce,
 };
-use rand_core::RngCore;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 
 const NONCE_LEN: usize = 12;
@@ -78,7 +78,7 @@ pub fn encrypt_attachment(plaintext: &[u8]) -> Result<(EncryptedBlob, Attachment
     let key = AttachmentKey::generate();
     let mut nonce_bytes = [0u8; NONCE_LEN];
     OsRng.fill_bytes(&mut nonce_bytes);
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(&nonce_bytes)).expect("fixed-length AEAD input");
 
     let sealed = key
         .cipher()
@@ -118,7 +118,7 @@ pub fn decrypt_attachment(
         return Err(CryptoError::DecryptionFailed);
     }
     let (nonce_bytes, sealed) = ciphertext.split_at(NONCE_LEN);
-    let nonce = Nonce::from_slice(nonce_bytes);
+    let nonce = &Nonce::try_from(AsRef::<[u8]>::as_ref(nonce_bytes)).expect("fixed-length AEAD input");
     key.cipher()
         .decrypt(nonce, sealed)
         .map_err(|_| CryptoError::DecryptionFailed)

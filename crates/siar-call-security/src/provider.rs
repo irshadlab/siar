@@ -21,7 +21,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ed25519_dalek::{Signature, VerifyingKey};
-use rand_core::OsRng;
 use siar_call_core::{CallSecurity, SecurityFailure};
 use siar_call_protocol::*;
 use siar_crypto::DeviceIdentity;
@@ -198,7 +197,7 @@ impl CallSecurity for DeviceCallSecurity {
         if caller != self.local || self.dir.is_revoked(self.local) {
             return Err(SecurityFailure);
         }
-        let eph = StaticSecret::random_from_rng(OsRng);
+        let eph = siar_crypto::random_x25519_secret();
         let eph_pub = *PublicKey::from(&eph).as_bytes();
         let epoch = self.epoch.load(Ordering::SeqCst);
         let t = offer_transcript(call, caller, callee, kind, &hash_of(caps), created, expires, SECURITY_VERSION, epoch, &eph_pub);
@@ -224,7 +223,7 @@ impl CallSecurity for DeviceCallSecurity {
     fn sign_accept(&self, offer: &CallOffer, session: CallSessionId, media: &NegotiatedMedia) -> Result<CallSecurityAccept, SecurityFailure> {
         // Never answer an offer we would not have accepted as authentic.
         self.verify_offer(offer)?;
-        let eph = StaticSecret::random_from_rng(OsRng);
+        let eph = siar_crypto::random_x25519_secret();
         let eph_pub = *PublicKey::from(&eph).as_bytes();
         let shared = eph.diffie_hellman(&PublicKey::from(offer.security.ephemeral));
         if !shared.was_contributory() {

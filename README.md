@@ -28,7 +28,7 @@
 > * **Active Core Capabilities (Written / In-Tree Tested):** Multi-transport peer-to-peer messaging over `iroh` QUIC (ALPN `messenger/msg/1`), headless daemon runtime (`siar-daemon`), thin CLI (`siar`), multi-device identity & linking (`siar-identity-multidevice`), OpenMLS group chats & opt-in 1:1 pairwise sessions (`siar-crypto-mls`), encrypted backups (`siar-backup`), remote admin (`siar-admin`), and hash-chained audit logs (`siar-runtime`). Core components are still being wired together and hardened.
 > * **Developer Preview Binaries:** Developer preview builds (`siar`, `siar-daemon`, `siar-desktop`) are intended for developer testing and evaluation. The desktop GUI (`apps/desktop` with Slint `=1.19.1`) is an early shell (Calls, Media Gallery, and Global Search tabs are stubs/unimplemented), and the Android client (`apps/android`) is in early active development.
 > * **AI / LLM Development Transparency Disclosure:** SIAR's extensive architectural specifications (`sys-arch-01-33.tar.gz` and `ui-ux.tar.gz` archives), documentation, and codebase are **heavily developed with the assistance of Artificial Intelligence / Large Language Models (AI/LLMs)** working under human architectural direction.
-> * **Cryptographic Audit Notice:** **Neither SIAR nor all of its upstream cryptographic dependencies have been independently audited.** In `crates/siar-crypto-advanced`: `ml-dsa` 0.1 and `zkryptium` 0.8 (BBS) are unaudited; `frost-ed25519` 3.0 was audited at v0.6.0 (not 3.0); `blsful` 4.2 was audited upstream (not re-audited for the pure-Rust `rust` backend feature). **Do not use SIAR in life-critical or high-threat scenarios** until independent third-party audits and formal verification are completed.
+> * **Cryptographic Audit Notice:** **Neither SIAR nor all of its upstream cryptographic dependencies have been independently audited.** In `crates/siar-crypto-advanced`: `ml-dsa` 0.1 and `zkryptium` 0.9 (BBS) are unaudited; `frost-ed25519` 3.0 was audited at v0.6.0 (not 3.0); `blsful` 4.2 was audited upstream (not re-audited for the pure-Rust `rust` backend feature). **Do not use SIAR in life-critical or high-threat scenarios** until independent third-party audits and formal verification are completed.
 
 > 🏛️ **Organization Stewardship & Personal Initiative:**
 > **SIAR** is an open-source systems initiative developed and stewarded under **[Irshad Lab](https://irshadlab.org)** ([`@irshadlab`](https://github.com/irshadlab)) by Irshad Ali — focused on local-first computing, resilient peer-to-peer networking, and sovereign systems engineering.
@@ -511,7 +511,7 @@ SIAR's physical and direct transports optimize for reachability, latency, bandwi
 
 - **Anonymous Single-Use Token Mailboxes *(written / in-tree)*:** Asynchronous deposit and collection of encrypted bundles at intermediary relays (`apps/emergency-node`) without disclosing sender or recipient identities (`siar send-anon` and `siar check-mailbox-anon`).
 - **Scheduled Mailbox Polling *(written / in-tree)*:** `siar-daemon` supports scheduled background mailbox polling (`[mailbox] relays = [...]`), power-gated by `siar-power` to defer polls under critical battery or thermal constraints.
-- **Anonymous BBS+ Relay Passes (`siar-crypto-advanced::bbs_relay`) *(experimental, unaudited)*:** Uses `zkryptium` 0.8 (IETF BBS draft-14). **No independent security audit of `zkryptium` was found**; treat as experimental.
+- **Anonymous BBS+ Relay Passes (`siar-crypto-advanced::bbs_relay`) *(experimental, unaudited)*:** Uses upstream `zkryptium` 0.9.0 (IETF BBS draft-14; vendored patch removed). **No independent security audit of `zkryptium` was found**; treat as experimental.
 - **Sphinx packet encapsulation / Loopix Poisson mixnet / Nym integration *(planned / future design only — NOT written in this tree)*:** No Sphinx, Loopix, Poisson cover-traffic, or `nym-sdk` implementation exists in `crates/` or `apps/` yet. See the [Strategic Phased Roadmap](#strategic-phased-roadmap-technical-hardening-2026--nym-mixnet-2027) below.
 - **Strict downgrade prevention *(design rule)*:** Anonymity is intended to be treated as an explicit policy constraint evaluated by `siar-routing-policy`.
 
@@ -721,7 +721,7 @@ SIAR is committed to complete technical transparency without marketing exaggerat
 - **Radio & Hardware Media Crates**: `siar-transport-ble` is pure-logic framing only; `siar-transport-ble-android`, `siar-transport-bluetooth-classic`, `siar-transport-wifi-direct`, and `siar-transport-wifi-aware` are thin Android JNI boundaries/lifecycle reporters without full cross-platform drivers or multi-vendor device-matrix verification. `siar-media-vaapi` only probes GPU support (sessions not implemented); `siar-media-videotoolbox` and `siar-media-mediafoundation` are shell-only stubs.
 - **Legacy Crate Reconciliations *(Resolved)*:** Per [`MIGRATION.md`](MIGRATION.md), the three previously duplicate subsystems (`siar_crypto::device_cert`, `siar-routing`, and `siar-dtn`) have **already been resolved and removed** from the workspace.
 - **Anonymity Mixnet *(Planned Only)*:** Loopix/Sphinx mixnet routing, cover traffic, and Nym integration are **design specifications only** with zero implementation code in this repository today. Only relay token mailboxes (`send-anon`/`check-mailbox-anon`) and experimental/unaudited BBS+ passes (`siar-crypto-advanced::bbs_relay`) exist in-tree.
-- **No Independent Security Audit:** Neither SIAR's codebase nor all of its upstream crypto dependencies (`ml-dsa` 0.1, `zkryptium` 0.8, `frost-ed25519` 3.0, `blsful` pure-Rust backend) have been independently audited.
+- **No Independent Security Audit:** Neither SIAR's codebase nor all of its upstream crypto dependencies (`ml-dsa` 0.1, `zkryptium` 0.9, `frost-ed25519` 3.0, `blsful` pure-Rust backend) have been independently audited.
 
 ### 2. Known Real-World Weaknesses & Engineering Bottlenecks
 - **Flat Process-Per-Device Scaling Limits**:
@@ -750,7 +750,7 @@ SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMA
 ```
 ┌──────────────────────────────────────────────────────────────────────────────────────────────────┐
 │                              SIAR IMPLEMENTATION MATURITY OVERVIEW                               │
-│                              (as of December 2026 · rustc 1.91 verified)                         │
+│                              (as of December 2026 · workspace rustc 1.100.1)                     │
 ├───────────────────────────────┬──────────────────────────────┬──────────────────────────────────┤
 │ Architectural Layer           │ Spec Coverage                │ Verified State                   │
 ├───────────────────────────────┼──────────────────────────────┼──────────────────────────────────┤
@@ -823,6 +823,8 @@ SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMA
 - **Advanced Cryptography & FROST Ceremonies (`siar-crypto-advanced`, `siar-root`)**: Implemented RFC 9591 FROST threshold Ed25519 root authority, ML-DSA-65 composite post-quantum signatures, BLS audit aggregation, and BBS+ zero-knowledge relay credentials.
 - **Headless Node Enrolment & Provisioning**: QR challenge enrolment (`ProvisionPayload`), exit-75 handoff, and supervised role launcher executing headless workers (`apps/emergency-node`).
 - **Mutual Device Linking Flow**: Pairwise 80-bit code verification and root certificate issuance via `siar link-offer`, `siar link-join`, and `siar link-approve`.
+- **Group MLS Sibling Device Sync (`siar-app-core::group_devices`)**: Automatically syncs linked sibling devices into existing MLS groups using `KeyPackageRequest`/`OwnKeyPackage` over `LinkMessage` and `add_own_device_mls` / `remove_own_device_mls` in `siar-messaging`.
+- **Cryptographic Stack Upgrade & RFC KAT Coverage**: Upgraded to `ed25519-dalek 3`, `x25519-dalek 3`, `chacha20poly1305 0.11`, `argon2 0.6` (workspace), and upstream `zkryptium 0.9.0` (vendored patch removed), with RFC 8032 (Ed25519), RFC 7748 (X25519), RFC 8439 (ChaCha20-Poly1305), and Argon2id known-answer tests.
 - **Durable Hash-Chained Audit Log**: Append-only BLAKE3 cryptographic hash chain detecting tampering, line removal, and sequence gaps, with `siar-daemon audit-verify`.
 - **Anonymous Relay Mailbox Infrastructure**: Anonymous message deposit (`send-anon`), scheduled background collection (`check-mailbox-anon`, `[mailbox] relays = [...]`), and retry handling.
 
@@ -962,7 +964,7 @@ curl --proto '=https' --tlsv1.2 -sSfL \
 
 > Run `./install-nix.sh --help` for distro-specific options, diagnostics (`--doctor`), and uninstallation (`--uninstall`).
 
-Once installed, the hermetic Nix Flake ([`flake.nix`](flake.nix), [`shell.nix`](shell.nix)) provides Rust 1.91, GTK3, WebKit2GTK, ALSA, OpenSSL, CMake, libxdo, and Darwin SDK frameworks automatically:
+Once installed, the hermetic Nix Flake ([`flake.nix`](flake.nix), [`shell.nix`](shell.nix)) provides Rust 1.100.1, GTK3, WebKit2GTK, ALSA, OpenSSL, CMake, libxdo, and Darwin SDK frameworks automatically:
 
 ```bash
 # Enter the fully provisioned hermetic development shell
@@ -984,7 +986,7 @@ direnv allow
 
 ### 2. Manual Rust & Platform Setup
 
-1. **Rust** — 1.91.0 or newer:
+1. **Rust** — 1.100.1 or newer (pinned in [`rust-toolchain.toml`](rust-toolchain.toml)):
    ```bash
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
    rustup target add x86_64-unknown-linux-gnu aarch64-linux-android \

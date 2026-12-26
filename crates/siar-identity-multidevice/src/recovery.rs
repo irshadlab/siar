@@ -369,14 +369,13 @@ mod tests {
 
     #[test]
     fn spec_37_trusted_device_quorum_requires_enough_valid_signatures_from_active_devices() {
-        use ed25519_dalek::{Signer, SigningKey};
-        use rand_core::OsRng;
+        use ed25519_dalek::Signer;
 
         let root = RootIdentityKey::generate();
         let account = AccountId::new();
 
         // Two existing trusted devices, each with a real signing key.
-        let device_a_key = SigningKey::generate(&mut OsRng);
+        let device_a_key = crate::root_key::random_signing_key();
         let device_a_id = DeviceId::new();
         let device_a_cert = DeviceCertificate::issue(
             &root,
@@ -388,7 +387,7 @@ mod tests {
             DeviceCapabilitySet::SEND_MESSAGE,
             0,
         );
-        let device_b_key = SigningKey::generate(&mut OsRng);
+        let device_b_key = crate::root_key::random_signing_key();
         let device_b_id = DeviceId::new();
         let device_b_cert = DeviceCertificate::issue(
             &root,
@@ -472,12 +471,11 @@ mod tests {
 
     #[test]
     fn spec_37_a_revoked_devices_signature_does_not_count_toward_quorum() {
-        use ed25519_dalek::{Signer, SigningKey};
-        use rand_core::OsRng;
+        use ed25519_dalek::Signer;
 
         let root = RootIdentityKey::generate();
         let account = AccountId::new();
-        let revoked_key = SigningKey::generate(&mut OsRng);
+        let revoked_key = crate::root_key::random_signing_key();
         let revoked_id = DeviceId::new();
         let revoked_cert = DeviceCertificate::issue(
             &root,

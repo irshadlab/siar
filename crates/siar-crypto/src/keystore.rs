@@ -25,7 +25,6 @@
 use crate::platform_keystore::KeyStorageBackend;
 use crate::CryptoError;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
-use rand_core::OsRng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fmt;
@@ -99,7 +98,7 @@ impl SecureKeyStore for InMemorySecureKeyStore {
     fn generate_device_key(&mut self, policy: KeyPolicy) -> Result<KeyHandle, CryptoError> {
         match policy {
             KeyPolicy::Signing => {
-                let signing_key = SigningKey::generate(&mut OsRng);
+                let signing_key = crate::random_signing_key();
                 let handle = KeyHandle(self.next_handle);
                 self.next_handle += 1;
                 self.keys.insert(handle, signing_key);

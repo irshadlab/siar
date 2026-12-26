@@ -533,7 +533,7 @@ mod tests {
         use chacha20poly1305::{ChaCha20Poly1305, Nonce};
         let cipher = ChaCha20Poly1305::new(&[7u8; 32].into());
         let ct = cipher
-            .encrypt(Nonce::from_slice(&[0u8; 12]), text(100_000).as_slice())
+            .encrypt(&Nonce::try_from(AsRef::<[u8]>::as_ref(&[0u8; 12])).expect("fixed-length AEAD input"), text(100_000).as_slice())
             .unwrap();
         assert_eq!(
             decide(true, None, &ct, ct.len() as u64),

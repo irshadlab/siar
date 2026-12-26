@@ -128,7 +128,7 @@ pub use error::CryptoError;
 pub use fanout::{fan_out_envelope, RecipientDevice};
 pub use file_keywrap::FileKeyWrapSecret;
 pub use history_policy::HistoryAccessPolicy;
-pub use identity::DeviceIdentity;
+pub use identity::{random_signing_key, random_x25519_secret, DeviceIdentity};
 pub use keystore::{InMemorySecureKeyStore, KeyHandle, KeyPolicy, SecureKeyStore};
 pub use mailbox_token::{epoch_for, MailboxToken, MailboxTokenSecret, EPOCH_LENGTH_MILLIS};
 pub use platform_keystore::KeyStorageBackend;

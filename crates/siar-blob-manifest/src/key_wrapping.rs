@@ -28,8 +28,9 @@
 
 use std::collections::HashMap;
 
-use chacha20poly1305::aead::{Aead, KeyInit, OsRng, Payload};
-use chacha20poly1305::{AeadCore, ChaCha20Poly1305, Key, Nonce};
+use chacha20poly1305::aead::{Aead, KeyInit, Payload};
+use rand_core::{OsRng, RngCore};
+use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
 use siar_domain::DeviceId;
 use thiserror::Error;
 use zeroize::Zeroizing;
@@ -97,8 +98,11 @@ pub fn wrap_blob_key(
     blob: BlobId,
     recipient: DeviceId,
 ) -> Result<WrappedKey, KeyWrapError> {
-    let cipher = ChaCha20Poly1305::new(Key::from_slice(recipient_secret));
-    let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng);
+    let cipher = ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(recipient_secret)).expect("fixed-length AEAD input"));
+    // aead 0.6 dropped `generate_nonce`; draw the 96 random bits directly.
+    let mut n = [0u8; 12];
+    OsRng.fill_bytes(&mut n);
+    let nonce = Nonce::from(n);
     let sealed = cipher
         .encrypt(
             &nonce,
@@ -108,8 +112,6 @@ pub fn wrap_blob_key(
             },
         )
         .map_err(|_| KeyWrapError::WrapFailed)?;
-    let mut n = [0u8; 12];
-    n.copy_from_slice(&nonce);
     Ok(WrappedKey { nonce: n, sealed })
 }
 
@@ -119,11 +121,11 @@ pub fn unwrap_blob_key(
     blob: BlobId,
     recipient: DeviceId,
 ) -> Result<BlobEncryptionKey, KeyWrapError> {
-    let cipher = ChaCha20Poly1305::new(Key::from_slice(recipient_secret));
+    let cipher = ChaCha20Poly1305::new(&Key::try_from(AsRef::<[u8]>::as_ref(recipient_secret)).expect("fixed-length AEAD input"));
     let plain = Zeroizing::new(
         cipher
             .decrypt(
-                Nonce::from_slice(&wrapped.nonce),
+                &Nonce::try_from(AsRef::<[u8]>::as_ref(&wrapped.nonce)).expect("fixed-length AEAD input"),
                 Payload {
                     msg: &wrapped.sealed,
                     aad: &aad(blob, recipient),

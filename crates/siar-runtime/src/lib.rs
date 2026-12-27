@@ -47,10 +47,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod admin;
 pub mod audit;
 pub mod audit_file;
 pub mod backup;
 pub mod config;
+pub mod cursor;
 pub mod dedup;
 pub mod diag;
 pub mod ensure;

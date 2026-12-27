@@ -11,6 +11,8 @@ Welcome to the SIAR documentation hub.
 - **[`TESTING.md`](TESTING.md)**: Workspace tests, `cargo xtask` smoke/E2E suites, mutation & Cargo fuzzing, Nix checks, and the Kiri/Kubernetes/Podman scale testbed.
 - **[`TELEMETRY_REPORT.md`](TELEMETRY_REPORT.md)**: Empirical evaluation, process profiling (`siar-daemon` vs `siar-desktop`), wire framing, and storage/power telemetry.
 - **[`MULTI_DEVICE_CONTACTS.md`](MULTI_DEVICE_CONTACTS.md)**: Multi-device contact linking and verification notes.
+- **[`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md)**: Design axioms and trade-off rationales.
+- **[`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md)**: Comparisons vs Signal, WhatsApp, Matrix, Session, SimpleX, Briar, Tox, Keet, and more.
 
 ## Structure
 

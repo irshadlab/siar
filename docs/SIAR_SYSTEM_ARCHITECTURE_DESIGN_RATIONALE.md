@@ -1,7 +1,7 @@
 # SIAR: System Architecture Master Rationale & Engineering Synthesis
 
-> **Authoritative Companion to `sys-arch/`** *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*  
-> **Complements:** [`spec-order.md`](spec-order.md), [`ROADMAP.md`](ROADMAP.md), [`README.md`](README.md), and [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).  
+> **Authoritative Companion to `sys-arch/`** *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](implementation/README.md))*  
+> **Complements:** [`spec-order.md`](../spec-order.md), [`ROADMAP.md`](../ROADMAP.md), [`README.md`](../README.md), and [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).  
 > **Corpus Scope:** Full 176-spec design corpus (Parts 01–33, UI-UX 01–27, and Parts 34–150; 514,448 lines, 875,254 words). *(Note: individual `sys-arch/` markdown files are not checked into this working tree.)*
 
 > [!IMPORTANT]
@@ -12,7 +12,7 @@
 > - **Work in Progress / Partial / Shell Only:** `siar-desktop` (early Slint `=1.19.1` shell; Calls/Gallery/Search unimplemented), `siar-dtn-bundle` (~105/192, runtime wiring open), `siar-capability` (~131/164), `siar-media-audio` (uses `libopus` C FFI + `cpal`, not yet wired into `siar-calls`, no listening test), `siar-media-vaapi` (probe only, sessions unimplemented), `siar-media-videotoolbox` & `siar-media-mediafoundation` (shell only), `siar-media-android` (JNI boundary, untested on device matrix), radio crates (`siar-transport-ble` pure-logic only; Wi-Fi Direct/Aware & BT Classic are thin Android JNI boundaries/lifecycle reporters), `apps/android` (early active development).
 > - **Planned / Future Design Only (zero code in tree today):** Loopix stratified mixnet, Sphinx onion cells, Poisson delays & cover traffic, Nym SDK integration, decoupled anonymous rendezvous, TPM 2.0 measured boot, HSM signing ceremonies, PIR search, differential privacy telemetry, physical rack tamper zeroization, engineering traceability knowledge graph, Wasmtime plugins with IFC, stable C-ABI FFI (`crates/siar-ffi`), iOS client, and multipath link bonding (Part 12).
 > - **Current Workspace Toolchain:** `rustc 1.100.1` (`rust-version = "1.100"`), `slint =1.19.1`, `stoolap 0.5.2`, `iroh 1.7.0`, `blake3` with `pure` feature (no AVX-512 / aarch64 NEON C path). Performance numbers in this document (e.g., `~4,800 MB/s`, `< 15 ms`, `< 45 ms`, `300 MB/s`) are **design targets / theoretical estimates**, not independently benchmarked measurements of this codebase.
-> - **Legacy Crate Reconciliations:** Per [`MIGRATION.md`](MIGRATION.md), the three earlier duplicate subsystems (`siar-routing`, `siar-dtn`, `siar_crypto::device_cert`) are **already resolved and deleted**.
+> - **Legacy Crate Reconciliations:** Per [`MIGRATION.md`](../MIGRATION.md), the three earlier duplicate subsystems (`siar-routing`, `siar-dtn`, `siar_crypto::device_cert`) are **already resolved and deleted**.
 
 ---
 
@@ -191,7 +191,7 @@ Developing SIAR feels grueling because it rejects the compromises that typical c
 ## 1.6 Implementation Feasibility: Concrete Product vs. North Star Architecture
 
 * **The Concrete Product (Specs 01–33 + UI-UX 01–27 = 60 Specs)**:  
-  **Fully feasible, actionable, and substantially implemented.** **65 domain workspace crates** and **6 application binaries** (`apps/android`, `apps/cli`, `apps/daemon`, `apps/desktop`, `apps/emergency-node`, `apps/root-ceremony`) already exist, with **70 implementation docs** in [`docs/implementation/`](docs/implementation/README.md). Six of nine Tier-0 foundational specs (01, 02, 03, 04, 08, 09) are spec-complete or substantially complete.
+  **Fully feasible, actionable, and substantially implemented.** **65 domain workspace crates** and **6 application binaries** (`apps/android`, `apps/cli`, `apps/daemon`, `apps/desktop`, `apps/emergency-node`, `apps/root-ceremony`) already exist, with **70 implementation docs** in [`docs/implementation/`](implementation/README.md). Six of nine Tier-0 foundational specs (01, 02, 03, 04, 08, 09) are spec-complete or substantially complete.
 * **The Extended Network Ecosystem (Specs 34–150 = 116 Specs)**:  
   This is a **North Star Architecture**. It outlines how a complete sovereign internet ecosystem functions over a multi-year horizon. Having these specifications written ensures that early decisions (packet headers, storage abstractions, capability matrices) never conflict with future requirements like mixnets or WASM sandboxing.
 

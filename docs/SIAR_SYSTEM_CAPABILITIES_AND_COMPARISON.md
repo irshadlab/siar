@@ -1,7 +1,7 @@
 # SIAR — Comprehensive System Capabilities, Architectural Comparison, and Performance Evaluation
 
 > **Authoritative Technical Evaluation of the SIAR Decentralized Communication Architecture Against All Modern Communication Paradigms**  
-> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](docs/implementation/README.md))*.  
+> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](../spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](implementation/README.md))*.  
 > **Protocols Evaluated:** SIAR, Signal, WhatsApp, Matrix/Element, Session, SimpleX Chat, Briar, Berty, Nostr, Tox, Cwtch, Quiet, Jami, Meshtastic, Reticulum (RNS), and Keet/Holepunch.
 
 > [!IMPORTANT]
@@ -454,7 +454,7 @@ Transmitted Packets for a Group Key Update:
 └───────────────────┴──────────────┴──────────────┴────────────────────────┘
 ```
 
-SIAR's implementation of **IETF MLS (RFC 9420)** in [`siar-crypto-mls`](crates/siar-crypto-mls) allows groups of 50,000+ members to maintain strict Forward Secrecy and Post-Compromise Security over constrained radio mesh links.
+SIAR's implementation of **IETF MLS (RFC 9420)** in [`siar-crypto-mls`](../crates/siar-crypto-mls) allows groups of 50,000+ members to maintain strict Forward Secrecy and Post-Compromise Security over constrained radio mesh links.
 
 ---
 
@@ -691,10 +691,10 @@ To ensure absolute engineering transparency and prevent overpromising, this sect
 1. **Desktop GUI Shell (`apps/desktop`)**:
    - The desktop client was migrated from Dioxus to **Slint `=1.19.1`** (`crates/siar-ui-slint`). While the local IPC sync protocol (`siar-ui-sync`) and windowing scaffolding operate, the UI is an early-stage desktop shell rather than a consumer-polished chat application (Calls, Media Gallery, and Global Search tabs are stubs/unimplemented; MLS group message history reload after restart is not yet built). The workspace comprises **65 domain crates** and **6 application binaries**.
 2. **Mobile Client Layer (`apps/android`)**:
-   - The Android implementation is in early active development (`ui-ux-03` unstarted per [`ROADMAP.md`](ROADMAP.md)). It lacks a consumer APK on app stores, automated QR camera pairing, deep OS battery integration, and real multi-vendor MediaCodec hardware verification.
+   - The Android implementation is in early active development (`ui-ux-03` unstarted per [`ROADMAP.md`](../ROADMAP.md)). It lacks a consumer APK on app stores, automated QR camera pairing, deep OS battery integration, and real multi-vendor MediaCodec hardware verification.
    - **No iOS Support**: There is currently no Apple iOS client. Apple's sandboxing rules forbid background BLE mesh scanning and Wi-Fi Direct promiscuous routing without proprietary enterprise entitlements.
 3. **Legacy Crate Reconciliations *(Already Resolved)***:
-   - Per [`MIGRATION.md`](MIGRATION.md), the three previously duplicate subsystems (`siar_crypto::device_cert`, `siar-routing`, and `siar-dtn`) have **already been resolved and deleted** from the workspace.
+   - Per [`MIGRATION.md`](../MIGRATION.md), the three previously duplicate subsystems (`siar_crypto::device_cert`, `siar-routing`, and `siar-dtn`) have **already been resolved and deleted** from the workspace.
 4. **Planned / Unimplemented Subsystems (Zero Code In Tree)**:
    - Loopix/Sphinx mixnet, Poisson delays, cover traffic, Nym SDK embedding, TPM 2.0 measured boot, HSM signing, PIR search, differential privacy telemetry, physical tamper zeroization, Wasmtime IFC plugins, stable C-ABI FFI (`crates/siar-ffi`), and multipath link bonding (Part 12) are **future design specifications only**.
 5. **Cryptographic Audit Status**:

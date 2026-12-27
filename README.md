@@ -39,8 +39,8 @@
 | **[`docs/TELEMETRY_REPORT.md`](docs/TELEMETRY_REPORT.md)** | Empirical profiling (`siar-daemon` ~82.9 MB vs `siar-desktop`), wire framing & power |
 | **[`docs/screenshots/README.md`](docs/screenshots/README.md)** | Desktop UI gallery (themes, contact verification, MLS groups, settings) |
 | **[`ROADMAP.md`](ROADMAP.md)** | Section-by-section implementation tracker and open work |
-| **[`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md)** | Comparisons vs Signal, WhatsApp, Matrix, Session, SimpleX, Briar, Tox, Keet, etc. |
-| **[`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md)** | Design axioms and trade-off rationales |
+| **[`docs/SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](docs/SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md)** | Comparisons vs Signal, WhatsApp, Matrix, Session, SimpleX, Briar, Tox, Keet, etc. |
+| **[`docs/SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](docs/SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md)** | Design axioms and trade-off rationales |
 
 ---
 

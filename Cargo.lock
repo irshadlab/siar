@@ -9347,6 +9347,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "siar-embedded"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek 3.0.0",
+ "postcard",
+ "proptest",
+ "serde",
+ "siar-resource-limits",
+ "thiserror 2.0.24",
+ "workspace-hack",
+]
+
+[[package]]
 name = "siar-emergency"
 version = "0.1.0"
 dependencies = [

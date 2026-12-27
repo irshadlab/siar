@@ -281,6 +281,20 @@ Added the local blob store subsystem:
 - **(3) Bug found and fixed — self-deadlock in cancel handler**: when a sender cancelled a transfer the receiver had ALREADY ACCEPTED, the receiver's inbound handler hung forever: `if let Some(b) = self.incoming_blob.lock().remove(&id) { self.fail_fetch_unless_another_transfer(b) }` kept the scrutinee mutex guard alive for the whole block while the helper locked `incoming_blob` again. Fixed both call sites by binding the removed value first. Red/green verified: hangs without fix (exit 124), passes in 0.5 s with fix. Regression tests: `cancelling_an_accepted_transfer_leaves_the_receiver_fully_working` and `a_holder_cancelling_a_pull_midway_fails_the_waiting_fetch_promptly`.
 - **Verification**: clippy `-D warnings` exit 0 over `siar-crypto`, `blob-manifest`, `transfer-service`, `siar-files`, `siar-transport`, `siar-messaging`; 693 tests passed, 0 failed; cli and dependents compile.
 
+### Post-round update — Per-device delivery tracking for attachment copies
+
+- Copies of a file sent to a contact's other devices are now tracked per device, matching text messages.
+- Extended the existing two-device e2e test (`siar-app-core/src/e2e_test.rs::a_message_to_a_contact_with_two_devices_shows_each_devices_own_delivery`) to verify both devices report `Delivered` for the file.
+
+### Post-round update — Voice messages (`SVM1`) over encrypted attachments & key redaction
+
+- **Container split (`siar-voice-message`)**: the `SVM1` container moved into a standalone `siar-voice-message` crate with no codec or audio dependencies, so the daemon can validate without linking audio. `siar-media-audio` re-exports it and keeps recording and decoding.
+- **Sending & receiving**: clients record a `.svm` file and send it via `SendAttachment`; the core validates it and sends it as `AudioOpus`. On receive, `Core::fetch_voice_message` (`siar-app-core/src/core.rs:574`) refuses wrong media types and oversize references before any network traffic, then fetches, decrypts, and validates the container.
+- **Content sniffing (`siar-blob-manifest/src/content_sniffing.rs:34`)**: recognises `SVM1` magic bytes as confirmed `AudioOpus`.
+- **Debug redaction fix (`siar-domain/src/attachment.rs:79`)**: `AttachmentReference` previously derived `Debug` over its raw key; it now prints `<redacted>`, with a unit test.
+- **Verification**: loopback e2e test (`siar-app-core/src/e2e_test.rs`, `#[ignore]`d by default because it needs sockets; passed with `--ignored`) confirms a broken recording is refused on send and a valid one is delivered, decrypted, validated, and matches byte-for-byte. Unit tests pass in `siar-app-core` (57), `siar-blob-manifest` (8), and `siar-domain` (57).
+- **Not done**: UI to record and play voice messages (clients call `fetch_voice_message`, then `decode_pcm`). Hardware-codec work (`siar-media-hw`) remains architecture-only (verified shared layer, Linux probe, inert macOS/Windows shells).
+
 ## Known gaps / open questions
 
 ### Immediate & High-Priority

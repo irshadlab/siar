@@ -38,7 +38,7 @@ Covers message envelopes, replay protection, persistent identity derivation, per
 - **FROST Root Authority (`frost_root`)**: `frost-ed25519` 3.0 (RFC 9591). Real threshold DKG without a central dealer. Yields standard Ed25519 public keys and signatures verifiable with standard Ed25519 verifiers.
 - **Post-Quantum Hybrid Signatures (`hybrid`)**: ML-DSA-65 + Ed25519 composite signatures following `draft-ietf-lamps-pq-composite-sigs`. Applied as countersignatures on `DeviceCertificate`.
 - **BLS Multi-Signature Audit Aggregation (`bls_audit`)**: `blst` min-pk with IETF Proof-of-Possession. Compact aggregation of hundreds of signer attestations into a single 96-byte signature + bitmap.
-- **Anonymous Relay Credentials (`bbs_relay`)**: `zkryptium` 0.8 (IETF BBS draft-14). Privacy-preserving passes with hidden random IDs and selective disclosure of epochs and tiers. Upstream bug (panic on <240-byte proof and trailing bytes) identified and patched.
+- **Anonymous Relay Credentials (`bbs_relay`)**: `zkryptium` 0.9.0 (IETF BBS draft-14). Privacy-preserving passes with hidden random IDs and selective disclosure of epochs and tiers. Upgraded to upstream 0.9.0 (local 0.8.1 patch removed), which fixes `PoKSignature::from_bytes` short-input and trailing-bytes handling as well as a security vulnerability allowing forged BBS presentations in releases up to 0.8.2.
 - **Root Ceremony CLI (`siar-root`)**: Supports `dkg1/2/3`, `sign1`, `package`, `sign2`, `aggregate`, and `verify`. Share files sealed with Argon2id + XChaCha20-Poly1305.
 
 ### 4. Transport Identity & State Persistence

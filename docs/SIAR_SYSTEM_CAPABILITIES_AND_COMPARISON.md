@@ -1,7 +1,7 @@
 # SIAR — Comprehensive System Capabilities, Architectural Comparison, and Performance Evaluation
 
 > **Authoritative Technical Evaluation of the SIAR Decentralized Communication Architecture Against All Modern Communication Paradigms**  
-> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](../spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](implementation/README.md))*.  
+> **Complements:** [`SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md`](SIAR_SYSTEM_ARCHITECTURE_DESIGN_RATIONALE.md), [`spec-order.md`](spec-order.md), and `sys-arch/` *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](implementation/README.md))*.  
 > **Protocols Evaluated:** SIAR, Signal, WhatsApp, Matrix/Element, Session, SimpleX Chat, Briar, Berty, Nostr, Tox, Cwtch, Quiet, Jami, Meshtastic, Reticulum (RNS), and Keet/Holepunch.
 
 > [!IMPORTANT]

@@ -1,7 +1,7 @@
 # SIAR: System Architecture Master Rationale & Engineering Synthesis
 
 > **Authoritative Companion to `sys-arch/`** *(Core Specs 01–33 archived in `sys-arch-01-33.tar.gz`; UI/UX specs in `ui-ux.tar.gz`; active implementation records in [`docs/implementation/`](implementation/README.md))*  
-> **Complements:** [`spec-order.md`](../spec-order.md), [`ROADMAP.md`](../ROADMAP.md), [`README.md`](../README.md), and [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).  
+> **Complements:** [`spec-order.md`](spec-order.md), [`ROADMAP.md`](../ROADMAP.md), [`README.md`](../README.md), and [`SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md`](SIAR_SYSTEM_CAPABILITIES_AND_COMPARISON.md).  
 > **Corpus Scope:** Full 176-spec design corpus (Parts 01–33, UI-UX 01–27, and Parts 34–150; 514,448 lines, 875,254 words). *(Note: individual `sys-arch/` markdown files are not checked into this working tree.)*
 
 > [!IMPORTANT]

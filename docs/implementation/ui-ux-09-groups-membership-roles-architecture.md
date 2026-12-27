@@ -4,12 +4,19 @@ Source spec: `sys-arch/ui-ux-09-groups-membership-roles-architecture.md` — 224
 
 ## Implementation status
 
-⚪ **Not started / not yet reconciled against the codebase.** No round of work has been logged against this spec in ROADMAP.md as of 2026-09-01.
+**🟡 Substantially complete** (MLS groups, one-step invites, roster discovery sync, and automatic linked-device join/unlink). Not yet fully reconciled section-by-section against `sys-arch/ui-ux-09-groups-membership-roles-architecture.md`.
 
-## Candidate implementing crate(s) (unverified)
+## Implementing crate(s)
 
-- `apps/desktop / apps/android UI layer + siar-ui-state (pre-existing UI code likely exists, unreconciled against this spec — see ROADMAP Tier 2)`
+- `siar-messaging` (`crates/siar-messaging/src/group_service.rs`) — `add_own_device_mls` and `remove_own_device_mls` (any member may call for its own account only; roster untouched).
+- `siar-protocol` (`crates/siar-protocol/src/link.rs`) — `LinkMessage::KeyPackageRequest` (variant 10) and `LinkMessage::OwnKeyPackage` (variant 11, capped at `MAX_LINK_KEY_PACKAGE_BYTES`).
+- `siar-app-core` (`crates/siar-app-core/src/group_devices.rs`, `e2e_test.rs`) — one-group-per-fresh-key-package join loop (also run on a 60 s timer), persisted in `group_devices.bin`.
 
+---
 
-## Note
-This file is a placeholder generated from the spec's own section count only. Nobody has yet done the read-the-spec / read-the-code reconciliation pass this doc is meant to hold — that reconciliation, not this stub, is the real next step for this spec.
+## Linked Devices in Groups
+
+- Adding device (A) requests a fresh single-use key package from linked device (B) via `KeyPackageRequest`; B answers with `OwnKeyPackage` only after restarting into the account (so the Welcome is not lost).
+- A calls `add_own_device_mls`, B joins silently (same account, Welcome from a linked device) and offers a fresh package for the next group until it is in every group.
+- Unlinking B calls `remove_own_device_mls` on every group it was added to. A key package is never reused.
+- Verified by `a_linked_device_joins_the_groups_one_at_a_time_and_leaves_them_when_unlinked` in [e2e_test.rs](file:///home/irshad/Projects/siar/crates/siar-app-core/src/e2e_test.rs#L1424) (two groups with X and Y; B joins both without a prompt, receives messages from X and A, is removed from both on unlink, and cannot read subsequent messages). See [15-qr-nfc-bootstrap-pairing-architecture.md](15-qr-nfc-bootstrap-pairing-architecture.md) for the linking protocol context.

@@ -4,12 +4,10 @@ Source spec: `sys-arch/ui-ux-07-calls-realtime-media-architecture.md` — 235 nu
 
 ## Implementation status
 
-⚪ **Not started / not yet reconciled against the codebase.** No round of work has been logged against this spec in ROADMAP.md as of 2026-09-01.
+**⚪ UI unbuilt (Slint tab is a stub); OS call-UI bridge state machine implemented in `siar-call-platform` (20 tests, C ABI).**
+Native mobile shells (`native/ios/CallProvider.swift`, `native/android/SiarConnectionService.kt`) are written but not yet compiled or run.
 
-## Candidate implementing crate(s) (unverified)
+## Implementing crate(s)
 
-- `apps/desktop / apps/android UI layer + siar-ui-state (pre-existing UI code likely exists, unreconciled against this spec — see ROADMAP Tier 2)`
-
-
-## Note
-This file is a placeholder generated from the spec's own section count only. Nobody has yet done the read-the-spec / read-the-code reconciliation pass this doc is meant to hold — that reconciliation, not this stub, is the real next step for this spec.
+- `siar-call-platform` (`src/lib.rs`, `src/ffi.rs`, `src/tests.rs`) — pure OS call-UI bridge state machine and C ABI (immediate push reporting, lock-screen answer before offer, no echo of OS-initiated actions, retried-push fix for declined calls).
+- See [29-realtime-calls-media-session-protocol-architecture.md](29-realtime-calls-media-session-protocol-architecture.md) and [PART29_STATUS.md](file:///home/irshad/Projects/siar/crates/siar-call-core/PART29_STATUS.md) for the underlying call protocol and runtime.

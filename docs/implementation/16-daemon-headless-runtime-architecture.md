@@ -5,12 +5,12 @@ Source spec: `sys-arch/16-daemon-headless-runtime-architecture.md` — 211 numbe
 ## Implementation status
 
 **🟡 Substantially complete across multiple major production rounds.**
-Includes `siar-runtime` (159 tests), `apps/daemon` (31 tests), `siar-admin` (20 tests), `siar-app-core` (68 tests), and `siar-ui-sync` (29 + 5 tests).
-Clippy `-D warnings` and fmt clean. Live black-box verified across multi-node loopback, CLI interactions, and real desktop displays.
+Includes `siar-runtime` (179 tests: 159 existing + 20 new in `cursor.rs` and `admin.rs`), `apps/daemon` (31 tests), `siar-admin` (20 tests), `siar-app-core` (68 tests), and `siar-ui-sync` (29 + 5 tests).
+Clippy `-D warnings` and fmt clean. Live black-box verified across multi-node loopback, CLI interactions, and real desktop displays. Latest `siar-runtime` additions (`cursor.rs`, `admin.rs`) are included in `siar-fixes.patch`.
 
 ## Implementing crate(s)
 
-- `siar-runtime` — lifecycle states, supervisor & circuit breaker, health monitors, command idempotency, IPC socket server, systemd sd_notify, strict TOML configuration, metrics, watchdog, instance lock & graceful handoff, durable audit logging, diagnostic bundles, panic hooks, and quiesced backup coordination.
+- `siar-runtime` — lifecycle states, supervisor & circuit breaker, health monitors, command idempotency, IPC socket server, systemd sd_notify, strict TOML configuration, metrics, watchdog, instance lock & graceful handoff, durable audit logging, diagnostic bundles, panic hooks, quiesced backup coordination, bounded/authenticated pagination cursors (`cursor.rs`), and the remote admin gate (`admin.rs`).
 - `apps/daemon` (`siar-daemon`) — daemon binary with `run`, `ctl`, `unit`, `service-run`, `backup`, `restore`, `audit-verify`, and remote `admin` commands.
 - `siar-admin` — remote administration service over authenticated Iroh QUIC endpoint (`comm-admin/1`) with role-based access control (Viewer, Operator, SecurityAdmin, Owner).
 - `siar-app-core` — headless application core extracted from UI dependencies, managing messaging, contacts, groups, linking, and storage engines.
@@ -61,7 +61,8 @@ Clippy `-D warnings` and fmt clean. Live black-box verified across multi-node lo
 
 ### 7. Window ⇄ Daemon State Synchronization (`siar-ui-sync`)
 - Connects Slint GUI window to detached daemon over IPC socket.
-- Protocol carries domain wire sections: Core, Identity, Conversations, Contacts, Network, Power, Timeline, Groups, Invites, SecurityEvents, Devices, Diagnostics, Previews, Link.
+- Protocol carries domain wire sections: Core, Identity, Conversations, Contacts, Network, Power, Timeline, Groups, Invites, SecurityEvents, Devices, Diagnostics, Previews, Link, and on-demand `MessageInfo` (appended as `SectionKey::MessageInfo` at index 8 so existing indices are unchanged).
+- On-demand message info: `LoadMessageInfo` and `CloseMessageInfo` wire commands let the window fetch one message's per-device delivery breakdown without sending extra data per message; a full resync preserves the window's open selection (`MessageInfoState::clear_synced()`). Verified by sync round-trip tests (update, removal, resync survival, command round-trip).
 - Idempotent snapshots and bounded deltas; wire commands re-validated on the daemon.
 - Supports security events sync, event resolution, daemon desktop notifications (`notify-rust`), and pairwise session initialization.
 
@@ -69,6 +70,20 @@ Clippy `-D warnings` and fmt clean. Live black-box verified across multi-node lo
 - Anonymous deposit: `send-anon` stores message, deposits with relay, and marks `Sent` (retrying with exponential backoff).
 - Anonymous polling: `check-mailbox-anon` issues signed check-in and receives token deliveries.
 - Background scheduled collection: polls configured relays for rotating contact slices (32 per poll), fully power-gated via `siar-power`.
+
+### 9. Pagination Cursors (`siar-runtime/src/cursor.rs`, §59–60 — 9 tests)
+- Opaque, versioned (`CURSOR_VERSION = 1`), and bounded (`MAX_CURSOR_BYTES = 128`, checked before MAC computation) `QueryCursor`.
+- Keyed MAC binds each cursor to its `QueryKind` and subject (e.g., conversation ID), preventing forgery or replay across conversations.
+- Per-kind page-size ceilings: `MessageHistory` (200), `TransferHistory` (100), `DeviceAudit` (500).
+- Verified with a 23-row walk in pages of 5 visiting each row exactly once.
+
+### 10. Admin Plane Gate (`siar-runtime/src/admin.rs`, §67–71 — 11 tests)
+- Four ordered roles (`AdminRole`): `Viewer`, `Operator`, `SecurityAdmin`, `Owner`.
+- `BrowseMessagePlaintext` and `RemoteShell` are refused for every role—including `Owner`—unless the node's own local `AdminPolicy` enables them; even then only `Owner` may use them, and no remote command can change `AdminPolicy`.
+- Challenge-response auth: admins sign a node-bound, single-use challenge (`CHALLENGE_TTL_MS = 30_000`); repeated failures lock the key out (`MAX_AUTH_FAILURES = 5`).
+- Separate per-admin rate limits for reads and mutations.
+- Audit-before-execute: every decision is recorded before the command may run; if audit writing fails, commands are refused (except `AdminCommand::Health`).
+- Immediate revocation and owner safety: a removed admin is refused on their very next command, and the last `Owner` cannot be removed or demoted.
 
 ---
 

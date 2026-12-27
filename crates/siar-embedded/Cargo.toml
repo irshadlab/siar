@@ -1,0 +1,19 @@
+[package]
+name = "siar-embedded"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Embedded Linux node (sys-arch Part 20): resource profiles and signed, rollback-safe updates"
+
+[dependencies]
+siar-resource-limits = { path = "../siar-resource-limits" }
+blake3.workspace = true
+ed25519-dalek = { workspace = true }
+postcard.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+proptest.workspace = true

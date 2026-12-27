@@ -4,11 +4,12 @@ Source spec: `sys-arch/26-rust-first-audio-dsp-resampling-aec-ns-agc-architectur
 
 ## Implementation status
 
-⚪ **Not started / not yet reconciled against the codebase.** No round of work has been logged against this spec in ROADMAP.md as of 2026-09-01.
+⚪ **Not yet reconciled against the codebase.** Note: the `SVM1` voice-message container was split out into `siar-voice-message` (no codec/audio deps) and is re-exported by `siar-media-audio`, which keeps recording and decoding (`decode_pcm`).
 
 ## Candidate implementing crate(s) (unverified)
 
 - `siar-media-audio`
+- `siar-voice-message` (extracted `SVM1` container, daemon-safe validation)
 
 
 ## Note

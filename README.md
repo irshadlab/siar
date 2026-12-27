@@ -60,7 +60,7 @@
 - [Daemon-Centric Runtime & State Synchronization](#daemon-centric-runtime--state-synchronization)
 - [Protocol Extensions & WASM](#protocol-extensions--wasm)
 - [Anonymity Transport Plane & Relay Mailboxes](#anonymity-transport-plane--relay-mailboxes)
-- [Workspace Crate Map (65 Domain Crates & 6 Applications)](#workspace-crate-map-65-domain-crates--6-applications)
+- [Workspace Crate Map (66 Domain Crates & 6 Applications)](#workspace-crate-map-66-domain-crates--6-applications)
 - [Deployment Modes](#deployment-modes)
 - [SIAR vs P2P Networks & Traditional Messengers](#siar-vs-p2p-networks--traditional-messengers)
 - [Honest Transparency: Active Development, Known Limits & Where SIAR Fails / Is NOT Suitable](#honest-transparency-active-development-known-limits--where-siar-fails--is-not-suitable)
@@ -152,7 +152,7 @@ All engineering and implementation in SIAR follows a dual-specification authorit
 │     Mailboxes, Cloud Ecosystem & Resilient Ops     │   - ui-ux-11..17: Security Center, SOS & Pairing    │
 │                                                    │   - ui-ux-18..27: Tokens, Motion, A11y & Gates      │
 │ • Target Codebases:                                │ • Target Codebases:                                 │
-│   - Pure-Rust domain crates: crates/siar-* (65)    │   - apps/desktop (Slint 1.19.1 Native Desktop GUI)     │
+│   - Pure-Rust domain crates: crates/siar-* (66)    │   - apps/desktop (Slint 1.19.1 Native Desktop GUI)     │
 │   - apps/emergency-node (Headless Solar Daemon)    │   - apps/android (Jetpack Compose + JNI UI layer)   │
 │   - apps/cli (Interactive Terminal & Diagnostics)  │   - crates/siar-ui-state / siar-ui-slint            │
 │ • Core Invariants:                                 │ • UI Invariants:                                    │
@@ -519,9 +519,9 @@ SIAR's physical and direct transports optimize for reachability, latency, bandwi
 
 ---
 
-## Workspace Crate Map (65 Domain Crates & 6 Applications)
+## Workspace Crate Map (66 Domain Crates & 6 Applications)
 
-SIAR is structured as a modular Rust cargo workspace comprising **65 domain/infrastructure crates**, **6 standalone application targets**, 2 Android JNI runtime bridges, repo automation (`xtask`), and fuzz testing harnesses:
+SIAR is structured as a modular Rust cargo workspace comprising **66 domain/infrastructure crates**, **6 standalone application targets**, 2 Android JNI runtime bridges, repo automation (`xtask`), and fuzz testing harnesses:
 
 <details>
 <summary><strong>Expand Complete Workspace Crate Tree & Domain Directory Map</strong></summary>
@@ -570,7 +570,8 @@ siar/
 │   │   └── siar-emergency-service/       # Autonomous SOS beacon broadcaster & triage packet engine
 │   ├── [Storage, Blobs, Event Logging & Reliability]
 │   │   ├── siar-storage/                 # Pure-Rust Stoolap embedded relational SQL (Messages, Outbox)
-│   │   ├── siar-runtime/                 # Part 16: Daemon runtime, supervisor, Unix IPC, hash-chained audit
+│   │   ├── siar-runtime/                 # Part 16: Daemon runtime, supervisor, Unix IPC, hash-chained audit, cursor & admin gate
+│   │   ├── siar-embedded/                # Part 20: Embedded node profiles, signed updates, rollout cohorts & trial-boot rollback
 │   │   ├── siar-admin/                   # Part 16: Remote node administration plane (Iroh comm-admin/1)
 │   │   ├── siar-backup/                  # Part 33: Argon2id + XChaCha20-Poly1305 backup & InstanceLock
 │   │   ├── siar-event-log/               # Monotonic append-only event log & causal gap detection
@@ -824,6 +825,8 @@ SIAR maintains an honest, compile-and-test-verified tracking matrix per [`ROADMA
 - **Headless Node Enrolment & Provisioning**: QR challenge enrolment (`ProvisionPayload`), exit-75 handoff, and supervised role launcher executing headless workers (`apps/emergency-node`).
 - **Mutual Device Linking Flow**: Pairwise 80-bit code verification and root certificate issuance via `siar link-offer`, `siar link-join`, and `siar link-approve`.
 - **Group MLS Sibling Device Sync (`siar-app-core::group_devices`)**: Automatically syncs linked sibling devices into existing MLS groups using `KeyPackageRequest`/`OwnKeyPackage` over `LinkMessage` and `add_own_device_mls` / `remove_own_device_mls` in `siar-messaging`.
+- **Part 16 Daemon Pagination & Admin Gate (`siar-runtime::cursor`, `siar-runtime::admin`)**: Opaque, versioned, MAC-bound pagination cursors (Part 16 §59–§60) and a role-based admin plane gate (`Viewer`/`Operator`/`SecurityAdmin`/`Owner`) with single-use signed challenges, failed-auth lockout, separate read/mutation budgets, fail-closed pre-command auditing, and last-Owner protection (Part 16 §67–§71). Transport/audit-sink wiring and history-query cursor integration remain open (see [`ROADMAP.md`](ROADMAP.md)).
+- **Part 20 Embedded Linux Node Rules (`crates/siar-embedded`)**: Pure decision crate implementing `EmbeddedResourceProfile` (`Tiny`/`Small`/`Standard`/`EdgeServer`) validated against `siar-resource-limits`, signed Ed25519 update manifests with schema windows and streamed BLAKE3 checks, deterministic canary/batch/full rollouts, and crash-safe trial-boot transactions with rollback. Packaging, A/B partitions, and secure boot remain deployment concerns.
 - **Cryptographic Stack Upgrade & RFC KAT Coverage**: Upgraded to `ed25519-dalek 3`, `x25519-dalek 3`, `chacha20poly1305 0.11`, `argon2 0.6` (workspace), and upstream `zkryptium 0.9.0` (vendored patch removed), with RFC 8032 (Ed25519), RFC 7748 (X25519), RFC 8439 (ChaCha20-Poly1305), and Argon2id known-answer tests.
 - **Durable Hash-Chained Audit Log**: Append-only BLAKE3 cryptographic hash chain detecting tampering, line removal, and sequence gaps, with `siar-daemon audit-verify`.
 - **Anonymous Relay Mailbox Infrastructure**: Anonymous message deposit (`send-anon`), scheduled background collection (`check-mailbox-anon`, `[mailbox] relays = [...]`), and retry handling.
@@ -1644,7 +1647,7 @@ SIAR stands on the shoulders of giants. We express our deepest gratitude and app
 | **BLAKE3** (`blake3`) | **Jack O'Connor et al.** | Cryptographic tree hashing, key derivation, and content-addressed blobs | [blake3.io](https://blake3.io) | [GitHub](https://github.com/BLAKE3-team/BLAKE3) |
 | **Serde** (`serde`) | **Erick Tryzelaar & David Tolnay** | Zero-copy serialization & deserialization framework | [serde.rs](https://serde.rs) | [GitHub](https://github.com/serde-rs/serde) |
 | **Stoolap** (`stoolap`) | **Stoolap** | Serverless, pure-Rust transactional embedded SQL storage engine | [crates.io/stoolap](https://crates.io/crates/stoolap) | [GitHub](https://github.com/stoolap/stoolap) |
-| **Anyhow & Thiserror** | **David Tolnay** | Ergonomic, composable domain error handling across all 65 crates | [github.com/dtolnay](https://github.com/dtolnay) | [GitHub](https://github.com/dtolnay/anyhow) |
+| **Anyhow & Thiserror** | **David Tolnay** | Ergonomic, composable domain error handling across all 66 crates | [github.com/dtolnay](https://github.com/dtolnay) | [GitHub](https://github.com/dtolnay/anyhow) |
 
 <details>
 <summary><strong>Expand All Supporting, Utility & Specialized Crates</strong></summary>

@@ -16,16 +16,16 @@ Substantial coverage implemented in `crates/siar-ui-slint` and `siar-ui-state`, 
 | 02 | Desktop App Shell / Navigation (Slint) | ✅ | Implemented in `crates/siar-ui-slint` & `apps/desktop` |
 | 03 | Android (Compose) App Shell / Navigation | ⚪ | `apps/android` pre-existing Compose shell, unreconciled |
 | 04 | Conversation List / Inbox | ✅ | Inbox list, filtering, unread badges, snippet previews |
-| 05 | Message Timeline | ✅ | Bottom-anchored timeline, delivery ticks, image previews, paging |
-| 06 | Composer / Attachments / Voice / Drafts | 🟡 | Multi-line composer, file attachments; voice notes not built |
-| 07 | Calls / Realtime Media | ⚪ | Stub tab; waiting for backend realtime media pipeline |
+| 05 | Message Timeline | ✅ | Bottom-anchored timeline, delivery ticks, image previews, paging, message-info panel |
+| 06 | Composer / Attachments / Voice / Drafts | 🟡 | Multi-line composer, file attachments, verified `SVM1` voice-message backend; record/play UI unbuilt |
+| 07 | Calls / Realtime Media | ⚪ | Slint tab is a stub; `siar-call-platform` OS bridge (20 tests, C ABI) & `call/1` runtime exist |
 | 08 | Contacts / Requests / Verification / Identity | ✅ | Contact directory, safety fingerprints, key change warnings |
-| 09 | Groups / Membership / Roles | ✅ | MLS group sessions, one-step invites, roster discovery sync |
+| 09 | Groups / Membership / Roles | ✅ | MLS group sessions, one-step invites, roster discovery sync, linked-device auto-join/unlink |
 | 10 | Files / Media Gallery / Transfer | 🟡 | Inline attachment previews; dedicated gallery unbuilt |
 | 11 | Search / Local Knowledge Retrieval | ⚪ | Joint gap with Part 32 |
 | 12 | Nearby / QR / NFC Pairing / Device Linking | ✅ | Security → Devices pairing views, one-time codes, approval queue |
 | 13 | Notifications / Background / Incoming Call | 🟡 | Daemon desktop notifications (`notify-rust`), background gating |
-| 14 | Presence / Typing / Receipts / Status | 🟡 | Delivery receipts (ticks); typing & ephemeral status unbuilt |
+| 14 | Presence / Typing / Receipts / Status | 🟡 | Per-device delivery receipts (text & files) + on-demand Delivery panel; typing & presence unbuilt |
 | **15** | **Security Center / Devices / Keys / Recovery** | ✅ | Fingerprint reveal, diagnostics card, event banners, device lists |
 | 16 | Backup / Restore / Export / Migration | 🟡 | CLI/daemon backup complete (`siar-backup`); GUI wizard unbuilt |
 | 17 | Emergency SOS / Offline Mesh | ⚪ | Backend emergency crates exist, UI unbuilt |

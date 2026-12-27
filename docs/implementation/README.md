@@ -19,11 +19,11 @@ One file per `sys-arch/` spec, **same filename**, so the two trees line up 1:1. 
 | [13-battery-aware-scheduling-architecture.md](13-battery-aware-scheduling-architecture.md) | ~130/145 | Substantially complete (`siar-power`) |
 | [14-proximity-abstraction-architecture.md](14-proximity-abstraction-architecture.md) | 0/131 | 0/131 (not started) |
 | [15-qr-nfc-bootstrap-pairing-architecture.md](15-qr-nfc-bootstrap-pairing-architecture.md) | ~100/176 | Substantially complete (Device Linking flow) |
-| [16-daemon-headless-runtime-architecture.md](16-daemon-headless-runtime-architecture.md) | ~160/211 | Substantially complete (`siar-runtime`, `siar-daemon`) |
+| [16-daemon-headless-runtime-architecture.md](16-daemon-headless-runtime-architecture.md) | ~162/211 | Substantially complete (`siar-runtime` +`cursor`/`admin`, `siar-daemon`) |
 | [17-emergency-priority-classes-architecture.md](17-emergency-priority-classes-architecture.md) | 0/188 | Partial (`siar-emergency`, `siar-emergency-service`) |
 | [18-network-diagnostics-path-visualization-architecture.md](18-network-diagnostics-path-visualization-architecture.md) | 0/206 | Diagnostics logging & bundles in runtime |
 | [19-c-abi-ffi-architecture.md](19-c-abi-ffi-architecture.md) | 0/170 | 0/170 (not started) |
-| [20-embedded-linux-node-architecture.md](20-embedded-linux-node-architecture.md) | 0/230 | 0/230 (not started) |
+| [20-embedded-linux-node-architecture.md](20-embedded-linux-node-architecture.md) | ~22/230 | Partial (`siar-embedded`: profiles §3, §13–23; updates §106–115) |
 | [21-third-party-protocol-extensions-architecture.md](21-third-party-protocol-extensions-architecture.md) | 0/248 | 0/248 (not started) |
 | [22-wasm-compatible-components-architecture.md](22-wasm-compatible-components-architecture.md) | 0/254 | 0/254 (not started) |
 | [23-external-interoperability-suite-architecture.md](23-external-interoperability-suite-architecture.md) | 0/255 | 0/255 (not started) |
@@ -32,7 +32,7 @@ One file per `sys-arch/` spec, **same filename**, so the two trees line up 1:1. 
 | [26-rust-first-audio-dsp-resampling-aec-ns-agc-architecture.md](26-rust-first-audio-dsp-resampling-aec-ns-agc-architecture.md) | 0/220 | 0/220 (not started) |
 | [27-rust-driven-android-native-build-packaging-automation.md](27-rust-driven-android-native-build-packaging-automation.md) | 0/279 | 0/279 (not started) |
 | [28-production-security-e2ee-key-management-privacy-architecture.md](28-production-security-e2ee-key-management-privacy-architecture.md) | ~80/127 | Substantially complete (Pairwise MLS, FROST, Abuse) |
-| [29-realtime-calls-media-session-protocol-architecture.md](29-realtime-calls-media-session-protocol-architecture.md) | 0/275 | 0/275 (not started) |
+| [29-realtime-calls-media-session-protocol-architecture.md](29-realtime-calls-media-session-protocol-architecture.md) | —/275 | Substantial (`call/1`, `siar-call-runtime`, `siar-call-platform`; see `PART29_STATUS.md`) |
 | [30-presence-availability-typing-read-receipts-ephemeral-state-architecture.md](30-presence-availability-typing-read-receipts-ephemeral-state-architecture.md) | 0/269 | 0/269 (not started) |
 | [31-notifications-push-background-delivery-lifecycle-architecture.md](31-notifications-push-background-delivery-lifecycle-architecture.md) | 0/308 | Partial (daemon desktop notifications) |
 | [32-search-indexing-local-knowledge-privacy-architecture.md](32-search-indexing-local-knowledge-privacy-architecture.md) | 0/242 | 0/242 (not started) |
@@ -41,7 +41,7 @@ One file per `sys-arch/` spec, **same filename**, so the two trees line up 1:1. 
 | [ui-ux-02-desktop-dioxus-app-shell-navigation-window-architecture.md](ui-ux-02-desktop-dioxus-app-shell-navigation-window-architecture.md) | ~180/227 | Substantially complete (Slint desktop shell) |
 | [ui-ux-03-android-jetpack-compose-app-shell-navigation-lifecycle-architecture.md](ui-ux-03-android-jetpack-compose-app-shell-navigation-lifecycle-architecture.md) | 0/217 | 0/217 (not started) |
 | [ui-ux-04-conversation-list-inbox-architecture.md](ui-ux-04-conversation-list-inbox-architecture.md) | ~160/213 | Substantially complete |
-| [ui-ux-05-conversation-message-timeline-architecture.md](ui-ux-05-conversation-message-timeline-architecture.md) | ~190/254 | Substantially complete |
+| [ui-ux-05-conversation-message-timeline-architecture.md](ui-ux-05-conversation-message-timeline-architecture.md) | ~190/254 | Substantially complete (+on-demand Delivery panel) |
 | [ui-ux-06-message-composer-attachments-voice-notes-drafts-architecture.md](ui-ux-06-message-composer-attachments-voice-notes-drafts-architecture.md) | ~150/309 | Substantial |
 | [ui-ux-07-calls-realtime-media-architecture.md](ui-ux-07-calls-realtime-media-architecture.md) | 0/235 | 0/235 (not started) |
 | [ui-ux-08-contacts-requests-verification-identity-architecture.md](ui-ux-08-contacts-requests-verification-identity-architecture.md) | ~170/227 | Substantially complete |
@@ -50,7 +50,7 @@ One file per `sys-arch/` spec, **same filename**, so the two trees line up 1:1. 
 | [ui-ux-11-search-local-knowledge-retrieval-architecture.md](ui-ux-11-search-local-knowledge-retrieval-architecture.md) | 0/148 | 0/148 (not started) |
 | [ui-ux-12-nearby-qr-nfc-pairing-device-linking-architecture.md](ui-ux-12-nearby-qr-nfc-pairing-device-linking-architecture.md) | ~160/237 | Substantially complete (Security → Devices) |
 | [ui-ux-13-notifications-background-incoming-call-architecture.md](ui-ux-13-notifications-background-incoming-call-architecture.md) | ~50/215 | Partial |
-| [ui-ux-14-presence-typing-receipts-status-architecture.md](ui-ux-14-presence-typing-receipts-status-architecture.md) | ~60/197 | Partial (delivery ticks) |
+| [ui-ux-14-presence-typing-receipts-status-architecture.md](ui-ux-14-presence-typing-receipts-status-architecture.md) | ~60/197 | Partial (per-device receipts & Delivery panel) |
 | [ui-ux-15-security-center-devices-keys-recovery-architecture.md](ui-ux-15-security-center-devices-keys-recovery-architecture.md) | 184/221 | 184/221 (83% — substantial) |
 | [ui-ux-16-backup-restore-export-migration-architecture.md](ui-ux-16-backup-restore-export-migration-architecture.md) | ~80/223 | Partial |
 | [ui-ux-17-emergency-sos-offline-mesh-architecture.md](ui-ux-17-emergency-sos-offline-mesh-architecture.md) | 0/240 | 0/240 (not started) |

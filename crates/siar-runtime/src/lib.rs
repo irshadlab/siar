@@ -47,7 +47,6 @@
 
 #![forbid(unsafe_code)]
 
-pub mod admin;
 pub mod audit;
 pub mod audit_file;
 pub mod backup;

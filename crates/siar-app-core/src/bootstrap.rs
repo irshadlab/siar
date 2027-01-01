@@ -113,6 +113,10 @@ pub struct Bootstrapped {
     /// `publish_key_package` command exactly — see that function's own
     /// doc comment for why the device id/account id/ticket all need to
     /// travel with the key package bytes).
+    #[cfg(feature = "calls")]
+    pub calls: crate::calls::CallsBoot,
+    #[cfg(feature = "calls")]
+    pub endpoint: Arc<SiarEndpoint>,
     pub local_account: AccountId,
     pub device_id: DeviceId,
     /// Was constructed but discarded (`_key_package_directory`) before
@@ -261,7 +265,27 @@ pub async fn bootstrap_messaging() -> Result<Bootstrapped> {
     // never reused) makes it stable across restarts and across a restore
     // from backup, with no extra secret file to protect.
     let iroh_secret = iroh::SecretKey::from_bytes(&identity.derive_secret(IROH_KEY_CONTEXT));
+    #[cfg(not(feature = "calls"))]
     let endpoint = Arc::new(SiarEndpoint::bind(iroh_secret, tx, blob_store).await?);
+    #[cfg(feature = "calls")]
+    let (call_directory, call_events, endpoint) = {
+        let (directory, sink, events) = crate::calls::prepare();
+        let endpoint =
+            SiarEndpoint::bind_with_calls(iroh_secret, tx, blob_store, None, Some(sink)).await?;
+        (directory, events, Arc::new(endpoint))
+    };
+    #[cfg(feature = "calls")]
+    let frames = crate::calls::frames_path(&paths.data_dir, device_id);
+    #[cfg(feature = "calls")]
+    let calls = crate::calls::CallsBoot {
+        directory: call_directory,
+        events: call_events,
+        identity: Arc::new(identity.try_clone().context("cloning identity for calls")?),
+        db: db.clone(),
+        devices: crate::calls::desktop_devices(&frames),
+        frames,
+        voice: Arc::new(crate::voice::DesktopVoice),
+    };
 
     let my_ticket = PeerTicket {
         endpoint_addr: endpoint.addr(),
@@ -349,7 +373,14 @@ pub async fn bootstrap_messaging() -> Result<Bootstrapped> {
         }
     };
 
-    let mut service = MessageService::new(device_id, identity, endpoint, messages, outbox, blobs);
+    let mut service = MessageService::new(
+        device_id,
+        identity,
+        endpoint.clone(),
+        messages,
+        outbox,
+        blobs,
+    );
     // Forward-secret, post-quantum 1:1 sessions (OpenMLS). Attaching the
     // service changes nothing for a conversation until a pairwise session is
     // opened for it (`MessageService::open_pairwise_session`); conversations
@@ -365,6 +396,10 @@ pub async fn bootstrap_messaging() -> Result<Bootstrapped> {
     }
     let service = Arc::new(service);
     Ok(Bootstrapped {
+        #[cfg(feature = "calls")]
+        calls,
+        #[cfg(feature = "calls")]
+        endpoint: endpoint.clone(),
         service,
         group_service,
         my_ticket,

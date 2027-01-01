@@ -17,7 +17,7 @@
 
 mod accessibility;
 mod attachment_preview;
-mod message_info;
+mod call_state;
 mod command;
 mod composer;
 mod contact_list;
@@ -28,6 +28,7 @@ mod empty_states;
 mod group_list;
 mod identity_verification;
 mod link_state;
+mod message_info;
 mod network;
 mod presentation_api;
 mod privacy_and_lock;
@@ -40,6 +41,7 @@ mod security_event;
 mod security_status_banner;
 mod timeline;
 mod ui_effects;
+mod voice_state;
 
 pub use accessibility::{
     device_row_accessibility_label, security_event_severity_icon_name, security_health_icon_name,
@@ -47,8 +49,8 @@ pub use accessibility::{
     HighRiskConfirmationCopy,
 };
 pub use attachment_preview::{AttachmentPreview, AttachmentPreviewState};
-pub use message_info::{DeviceDeliveryView, MessageInfoState};
-pub use command::{AppCommand, AppEvent};
+pub use call_state::{CallKey, CallLogEntry, CallPhase, CallSummary, CallsState};
+pub use command::{AppCommand, AppEvent, EmergencyKind};
 pub use composer::ComposerState;
 pub use contact_list::{ContactListState, SavedContact};
 pub use conversation_list::{ConversationKind, ConversationListState, ConversationSummary};
@@ -71,6 +73,7 @@ pub use identity_verification::{
     IdentityKeyHealth, IdentityResetConfirmation, OwnIdentityView,
 };
 pub use link_state::{LinkOffer, LinkState, PendingLinkRow};
+pub use message_info::{DeviceDeliveryView, MessageInfoState};
 pub use network::{NetworkState, NetworkStatus, PeerReachability};
 pub use presentation_api::{
     DeviceSecurityCapabilities, DeviceSecurityPresentation, ReauthProof, RecoveryCapabilities,
@@ -111,3 +114,4 @@ pub use ui_effects::{
     ReauthChallengeId, RecoveryExportFormat, ReleaseReason, SecurityUiEvent,
     SensitiveRecoveryMaterialHandle, SensitiveUiEffect, CLIPBOARD_CLEAR_OFFER_DELAY_MILLIS,
 };
+pub use voice_state::{VoicePlayback, VoiceRecording, VoiceState};

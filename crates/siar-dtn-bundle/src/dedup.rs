@@ -1,5 +1,5 @@
 //! Bounded seen-bundle deduplication — ported from the retired
-//! `siar-dtn::dedup::SeenBundles` (see `MIGRATION.md`, step 1). Real
+//! `siar-dtn::dedup::SeenBundles`. Real
 //! gap this crate never had an equivalent for: next.md §31's original
 //! reasoning applies exactly as much to a [`crate::bundle::DtnBundle`]
 //! as it ever did to the old `MeshBundle` — "Without this, mesh

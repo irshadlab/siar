@@ -28,7 +28,10 @@ impl MessageInfoDto {
             devices: views
                 .iter()
                 .take(MAX_DEVICES)
-                .map(|v| DeviceDeliveryDto { device: v.device, state: v.state })
+                .map(|v| DeviceDeliveryDto {
+                    device: v.device,
+                    state: v.state,
+                })
                 .collect(),
         }
     }
@@ -38,7 +41,10 @@ impl MessageInfoDto {
         self.devices
             .iter()
             .take(MAX_DEVICES)
-            .map(|d| DeviceDeliveryView { device: d.device, state: d.state })
+            .map(|d| DeviceDeliveryView {
+                device: d.device,
+                state: d.state,
+            })
             .collect()
     }
 }
@@ -52,7 +58,11 @@ mod tests {
         let views: Vec<_> = (0..40)
             .map(|i| DeviceDeliveryView {
                 device: (i > 0).then(DeviceId::new),
-                state: if i % 2 == 0 { DeliveryState::Delivered } else { DeliveryState::Sent },
+                state: if i % 2 == 0 {
+                    DeliveryState::Delivered
+                } else {
+                    DeliveryState::Sent
+                },
             })
             .collect();
         let dto = MessageInfoDto::from_views(&views);
@@ -60,6 +70,10 @@ mod tests {
         let bytes = postcard::to_allocvec(&dto).unwrap();
         let back: MessageInfoDto = postcard::from_bytes(&bytes).unwrap();
         assert_eq!(back.to_views(), views[..MAX_DEVICES]);
-        assert_eq!(back.to_views()[0].device, None, "the first device stays the first");
+        assert_eq!(
+            back.to_views()[0].device,
+            None,
+            "the first device stays the first"
+        );
     }
 }

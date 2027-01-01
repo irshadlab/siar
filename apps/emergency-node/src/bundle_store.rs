@@ -1,9 +1,7 @@
 //! A stored, quota-bounded copy of a received `MeshEnvelope`, plus the
 //! dedup set that guards it — this binary's own replacement for the
 //! retired `siar-dtn` crate (`siar_dtn::bundle::MeshBundle`/
-//! `store::BundleStore`/`dedup::SeenBundles`; see `MIGRATION.md`'s
-//! device-certificate reconciliation section for how that crate was
-//! retired).
+//! `store::BundleStore`/`dedup::SeenBundles`).
 //!
 //! **Why this lives here, in the binary, rather than being ported into
 //! a shared crate like the routing-side gaps were**: `siar_dtn_bundle`

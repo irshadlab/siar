@@ -6,7 +6,7 @@
 //! `siar-protocol-ext`; Part 02 has `siar-identity-multidevice`, which
 //! this crate depends on for real — see [`resolve`]). The pre-existing
 //! `siar-routing` crate ("next.md"-era) has been retired and reconciled
-//! into this crate and `siar-connectivity` (see `MIGRATION.md` and this
+//! into this crate and `siar-connectivity` (see this
 //! comment's own closing section for the disposition).
 //!
 //! ## Scope: §43-182 substantially covered; see "Definition of Done"
@@ -778,8 +778,7 @@
 //!
 //! `siar-routing` (this workspace's earlier, "next.md"-era path
 //! scoring/link health/scheduler crate) has been retired into this
-//! crate — see `MIGRATION.md`'s routing/DTN reconciliation section for
-//! the full disposition: [`link_health`], [`relay_composition`], and
+//! crate: [`link_health`], [`relay_composition`], and
 //! [`congestion`] are the three genuine capabilities ported over;
 //! everything else was superseded outright by this crate's own richer
 //! `PathCandidate`/`decide_route`/`plan_route` stack.

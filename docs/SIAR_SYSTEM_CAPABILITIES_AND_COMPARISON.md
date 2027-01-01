@@ -693,11 +693,9 @@ To ensure absolute engineering transparency and prevent overpromising, this sect
 2. **Mobile Client Layer (`apps/android`)**:
    - The Android implementation is in early active development (`ui-ux-03` unstarted per [`ROADMAP.md`](../ROADMAP.md)). It lacks a consumer APK on app stores, automated QR camera pairing, deep OS battery integration, and real multi-vendor MediaCodec hardware verification.
    - **No iOS Support**: There is currently no Apple iOS client. Apple's sandboxing rules forbid background BLE mesh scanning and Wi-Fi Direct promiscuous routing without proprietary enterprise entitlements.
-3. **Legacy Crate Reconciliations *(Already Resolved)***:
-   - Per [`MIGRATION.md`](../MIGRATION.md), the three previously duplicate subsystems (`siar_crypto::device_cert`, `siar-routing`, and `siar-dtn`) have **already been resolved and deleted** from the workspace.
-4. **Planned / Unimplemented Subsystems (Zero Code In Tree)**:
+3. **Planned / Unimplemented Subsystems (Zero Code In Tree)**:
    - Loopix/Sphinx mixnet, Poisson delays, cover traffic, Nym SDK embedding, TPM 2.0 measured boot, HSM signing, PIR search, differential privacy telemetry, physical tamper zeroization, Wasmtime IFC plugins, stable C-ABI FFI (`crates/siar-ffi`), and multipath link bonding (Part 12) are **future design specifications only**.
-5. **Cryptographic Audit Status**:
+4. **Cryptographic Audit Status**:
    - **No independent third-party audit of SIAR exists.** In `crates/siar-crypto-advanced`: `ml-dsa` 0.1 and `zkryptium` 0.9 (BBS) are unaudited; `frost-ed25519` 3.0 was audited at v0.6.0 (not 3.0); `blsful` 4.2 was audited upstream (not re-audited for the pure-Rust `rust` backend feature).
 
 ## 9.2 Real-World Engineering Bottlenecks & Failure Modes

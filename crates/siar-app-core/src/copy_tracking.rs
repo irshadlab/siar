@@ -76,7 +76,10 @@ impl MessageCopies {
 /// or already-final one.
 #[must_use]
 pub fn aggregate_state(primary: DeliveryState, copies: &[DeliveryState]) -> DeliveryState {
-    let in_flight = matches!(primary, DeliveryState::Sent | DeliveryState::CarriedByPeers { .. });
+    let in_flight = matches!(
+        primary,
+        DeliveryState::Sent | DeliveryState::CarriedByPeers { .. }
+    );
     let any_has_it = copies
         .iter()
         .any(|s| matches!(s, DeliveryState::Delivered | DeliveryState::Read));
@@ -100,8 +103,15 @@ mod tests {
         use DeliveryState::*;
         assert_eq!(aggregate_state(Sent, &[Delivered]), Delivered);
         assert_eq!(aggregate_state(Sent, &[Sent, Read]), Delivered);
-        assert_eq!(aggregate_state(CarriedByPeers { copies: 2 }, &[Delivered]), Delivered);
-        assert_eq!(aggregate_state(Sent, &[Sent, Queued]), Sent, "no copy has it yet");
+        assert_eq!(
+            aggregate_state(CarriedByPeers { copies: 2 }, &[Delivered]),
+            Delivered
+        );
+        assert_eq!(
+            aggregate_state(Sent, &[Sent, Queued]),
+            Sent,
+            "no copy has it yet"
+        );
         assert_eq!(aggregate_state(Sent, &[]), Sent);
         // Never resurrect or rewrite a final or failed state.
         assert_eq!(aggregate_state(Failed, &[Delivered]), Failed);
@@ -119,7 +129,9 @@ mod tests {
         t.record(m, vec![(d, c)]);
         t.save(&dir).unwrap();
         assert_eq!(MessageCopies::load(&dir).copies_of(m), vec![(d, c)]);
-        assert!(MessageCopies::load(&dir).copies_of(MessageId::new()).is_empty());
+        assert!(MessageCopies::load(&dir)
+            .copies_of(MessageId::new())
+            .is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

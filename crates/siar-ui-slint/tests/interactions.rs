@@ -189,6 +189,7 @@ fn only_admins_can_add_members_and_key_package_must_be_base64() {
             conversation_id: s.team,
             display_label: "G".into(),
             member_count: 3,
+            members: Vec::new(),
             is_admin: false,
             epoch: 2,
         });
@@ -771,8 +772,14 @@ fn tapping_a_status_opens_per_device_delivery_and_closing_forgets_it() {
         s.message_info.set(
             m,
             vec![
-                DeviceDeliveryView { device: None, state: DeliveryState::Delivered },
-                DeviceDeliveryView { device: Some(DeviceId::new()), state: DeliveryState::Sent },
+                DeviceDeliveryView {
+                    device: None,
+                    state: DeliveryState::Delivered,
+                },
+                DeviceDeliveryView {
+                    device: Some(DeviceId::new()),
+                    state: DeliveryState::Sent,
+                },
             ],
         );
     });
@@ -781,8 +788,14 @@ fn tapping_a_status_opens_per_device_delivery_and_closing_forgets_it() {
     let rows = h.app().get_info_rows();
     assert_eq!(rows.row_count(), 2);
     let (first, second) = (rows.row_data(0).unwrap(), rows.row_data(1).unwrap());
-    assert_eq!((first.label.as_str(), first.state_label.as_str()), ("First device", "Delivered"));
-    assert_eq!((second.label.as_str(), second.state_label.as_str()), ("Device 2", "Sent"));
+    assert_eq!(
+        (first.label.as_str(), first.state_label.as_str()),
+        ("First device", "Delivered")
+    );
+    assert_eq!(
+        (second.label.as_str(), second.state_label.as_str()),
+        ("Device 2", "Sent")
+    );
 
     h.app().invoke_hide_message_info();
     let cmds = h.commands();

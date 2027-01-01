@@ -149,7 +149,6 @@ Complete — Round 1 (§1–§42), Round 2 (§43–§56), Round 3 (§57–§62),
 
 ## Known gaps / open questions
 
-- **Resolved reconciliation**: The former next.md-era `siar-routing` crate has been retired; key capabilities (`LinkHealth`, `relay_composition`, `CongestionTracker`) were ported into `siar-routing-policy`, while `CandidateTable` and `DeviceRoutes` live in `siar-connectivity` (see [`MIGRATION.md`](../MIGRATION.md)).
 - §55 Mesh Forwarding: needs dedicated next-hop, route utility, hop budget, and relay trust policy models.
 
 

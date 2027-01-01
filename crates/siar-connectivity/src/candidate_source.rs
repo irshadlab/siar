@@ -1,6 +1,6 @@
 //! Transport classification and static capability baselines — moved
-//! here from the retired `siar-routing::path` (see `MIGRATION.md`,
-//! step 5). `siar-routing-policy` deliberately has zero transport
+//! here from the retired `siar-routing::path`.
+//! `siar-routing-policy` deliberately has zero transport
 //! dependency, so this glue — which needs `iroh::EndpointAddr` — lives
 //! here instead, alongside [`crate::transport_manager`], the one real
 //! consumer of it.
@@ -22,9 +22,8 @@
 //! port**: the original's `TransportCapabilities` was a numeric-class
 //! struct (`BandwidthClass`/`LatencyClass`) that has no direct home in
 //! [`siar_routing_policy::types::PathCapabilities`] (a boolean
-//! feature/policy struct — see `MIGRATION.md`'s "shape-superseded by
-//! `PathMetrics`'s numeric fields" note for where the numeric side
-//! actually belongs, once [`crate::transport_manager::
+//! feature/policy struct — numeric metrics belong in
+//! `PathMetrics` once [`crate::transport_manager::
 //! TransportManager`] has something real to put there via
 //! `siar_routing_policy::LinkHealth`). What follows maps only the
 //! fields `PathCapabilities` actually has, using each field's own

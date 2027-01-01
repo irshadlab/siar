@@ -33,7 +33,11 @@ struct ProvisionedDevice {
     subpath: String,
 }
 
-fn write_device_files(target_dir: &Path, device: &ProvisionedDevice, account_id: &AccountId) -> Result<()> {
+fn write_device_files(
+    target_dir: &Path,
+    device: &ProvisionedDevice,
+    account_id: &AccountId,
+) -> Result<()> {
     let base_dir = target_dir.join(&device.subpath);
     let subdirs = vec![
         base_dir.clone(),
@@ -164,8 +168,14 @@ fn main() -> Result<()> {
         manifest.push_str(&format!("      \"user_index\": {},\n", u));
         manifest.push_str(&format!("      \"shard_id\": {},\n", shard_id));
         manifest.push_str(&format!("      \"account_id\": \"{}\",\n", account_id));
-        manifest.push_str(&format!("      \"root_public_key\": \"{}\",\n", hex_encode(&root_pub.0)));
-        manifest.push_str(&format!("      \"directory_generation\": {},\n", dir.generation));
+        manifest.push_str(&format!(
+            "      \"root_public_key\": \"{}\",\n",
+            hex_encode(&root_pub.0)
+        ));
+        manifest.push_str(&format!(
+            "      \"directory_generation\": {},\n",
+            dir.generation
+        ));
         manifest.push_str("      \"devices\": [\n");
 
         for (i, d) in provisioned.iter().enumerate() {
@@ -174,8 +184,14 @@ fn main() -> Result<()> {
             manifest.push_str(&format!("          \"name\": \"{}\",\n", d.name));
             manifest.push_str(&format!("          \"device_id\": \"{}\",\n", d.device_id));
             manifest.push_str(&format!("          \"subpath\": \"{}\",\n", d.subpath));
-            manifest.push_str(&format!("          \"ed25519_verifying_key\": \"{}\",\n", hex_encode(d.identity.verifying_key().as_bytes())));
-            manifest.push_str(&format!("          \"x25519_public_key\": \"{}\"\n", hex_encode(d.identity.x25519_public().as_bytes())));
+            manifest.push_str(&format!(
+                "          \"ed25519_verifying_key\": \"{}\",\n",
+                hex_encode(d.identity.verifying_key().as_bytes())
+            ));
+            manifest.push_str(&format!(
+                "          \"x25519_public_key\": \"{}\"\n",
+                hex_encode(d.identity.x25519_public().as_bytes())
+            ));
             manifest.push_str(&format!("        }}{}\n", comma_dev));
         }
 
@@ -183,7 +199,10 @@ fn main() -> Result<()> {
         manifest.push_str(&format!("    }}{}\n", comma_user));
 
         if u % 100 == 0 || u == user_count {
-            println!("  -> Provisioned {}/{} users (total {} devices)...", u, user_count, total_devices);
+            println!(
+                "  -> Provisioned {}/{} users (total {} devices)...",
+                u, user_count, total_devices
+            );
         }
     }
 
@@ -197,7 +216,10 @@ fn main() -> Result<()> {
     println!("✓ Provisioning Complete in {:.2?}", elapsed);
     println!("  Total Users:        {}", user_count);
     println!("  Total Devices:      {}", total_devices);
-    println!("  Manifest Generated: {}/provisioning_manifest.json", out_dir.display());
+    println!(
+        "  Manifest Generated: {}/provisioning_manifest.json",
+        out_dir.display()
+    );
     println!("============================================================");
 
     Ok(())

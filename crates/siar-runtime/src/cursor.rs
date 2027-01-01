@@ -169,7 +169,10 @@ impl CursorCodec {
         let (position, tag) = rest.split_at(pos_len);
         let expected = self.mac(*version, kind, binding, position);
         // Constant time: no early exit that leaks how many bytes matched.
-        let diff = expected.iter().zip(tag).fold(0u8, |acc, (a, b)| acc | (a ^ b));
+        let diff = expected
+            .iter()
+            .zip(tag)
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b));
         if diff != 0 {
             return Err(CursorError::Invalid);
         }
@@ -184,7 +187,9 @@ pub fn position_u64(v: u64) -> [u8; 8] {
 }
 
 pub fn read_position_u64(position: &[u8]) -> Result<u64, CursorError> {
-    <[u8; 8]>::try_from(position).map(u64::from_le_bytes).map_err(|_| CursorError::Malformed)
+    <[u8; 8]>::try_from(position)
+        .map(u64::from_le_bytes)
+        .map_err(|_| CursorError::Malformed)
 }
 
 /// What a client sends: how many, and where it left off.
@@ -203,8 +208,15 @@ impl PageRequest {
         kind: QueryKind,
         binding: &[u8],
     ) -> Result<(u32, Option<Vec<u8>>), CursorError> {
-        let limit = self.limit.unwrap_or_else(|| kind.default_page()).clamp(1, kind.max_page());
-        let position = self.cursor.as_ref().map(|c| codec.decode(c, kind, binding)).transpose()?;
+        let limit = self
+            .limit
+            .unwrap_or_else(|| kind.default_page())
+            .clamp(1, kind.max_page());
+        let position = self
+            .cursor
+            .as_ref()
+            .map(|c| codec.decode(c, kind, binding))
+            .transpose()?;
         Ok((limit, position))
     }
 }
@@ -227,11 +239,17 @@ impl<T> Page<T> {
     ) -> Result<Self, CursorError> {
         let limit = limit as usize;
         if fetched.len() <= limit {
-            return Ok(Self { items: fetched, next: None });
+            return Ok(Self {
+                items: fetched,
+                next: None,
+            });
         }
         fetched.truncate(limit);
         let next = fetched.last().map(next_from_last_kept).transpose()?;
-        Ok(Self { items: fetched, next })
+        Ok(Self {
+            items: fetched,
+            next,
+        })
     }
 }
 
@@ -246,8 +264,12 @@ mod tests {
     #[test]
     fn a_cursor_round_trips_its_position() {
         let c = codec(1);
-        let cur = c.encode(QueryKind::MessageHistory, b"conv-1", &position_u64(4242)).unwrap();
-        let pos = c.decode(&cur, QueryKind::MessageHistory, b"conv-1").unwrap();
+        let cur = c
+            .encode(QueryKind::MessageHistory, b"conv-1", &position_u64(4242))
+            .unwrap();
+        let pos = c
+            .decode(&cur, QueryKind::MessageHistory, b"conv-1")
+            .unwrap();
         assert_eq!(read_position_u64(&pos), Ok(4242));
         assert!(cur.as_bytes().len() <= MAX_CURSOR_BYTES);
     }
@@ -255,7 +277,9 @@ mod tests {
     #[test]
     fn altering_any_single_byte_invalidates_the_cursor() {
         let c = codec(1);
-        let good = c.encode(QueryKind::TransferHistory, b"x", &position_u64(7)).unwrap();
+        let good = c
+            .encode(QueryKind::TransferHistory, b"x", &position_u64(7))
+            .unwrap();
         for i in 0..good.as_bytes().len() {
             let mut bytes = good.as_bytes().to_vec();
             bytes[i] ^= 0x01;
@@ -270,17 +294,31 @@ mod tests {
     #[test]
     fn a_cursor_cannot_be_forged_replayed_elsewhere_or_used_for_another_query() {
         let c = codec(1);
-        let cur = c.encode(QueryKind::MessageHistory, b"conv-A", &position_u64(10)).unwrap();
+        let cur = c
+            .encode(QueryKind::MessageHistory, b"conv-A", &position_u64(10))
+            .unwrap();
         // Another conversation, another kind, another daemon run (a different key).
-        assert_eq!(c.decode(&cur, QueryKind::MessageHistory, b"conv-B"), Err(CursorError::Invalid));
-        assert_eq!(c.decode(&cur, QueryKind::DeviceAudit, b"conv-A"), Err(CursorError::WrongKind));
-        assert_eq!(codec(2).decode(&cur, QueryKind::MessageHistory, b"conv-A"), Err(CursorError::Invalid));
+        assert_eq!(
+            c.decode(&cur, QueryKind::MessageHistory, b"conv-B"),
+            Err(CursorError::Invalid)
+        );
+        assert_eq!(
+            c.decode(&cur, QueryKind::DeviceAudit, b"conv-A"),
+            Err(CursorError::WrongKind)
+        );
+        assert_eq!(
+            codec(2).decode(&cur, QueryKind::MessageHistory, b"conv-A"),
+            Err(CursorError::Invalid)
+        );
         // A hand-built cursor with a plausible layout but no valid MAC.
         let mut forged = vec![CURSOR_VERSION, QueryKind::MessageHistory as u8, 8];
         forged.extend(position_u64(0));
         forged.extend([0u8; MAC_LEN]);
         let forged = QueryCursor::from_wire(forged).unwrap();
-        assert_eq!(c.decode(&forged, QueryKind::MessageHistory, b"conv-A"), Err(CursorError::Invalid));
+        assert_eq!(
+            c.decode(&forged, QueryKind::MessageHistory, b"conv-A"),
+            Err(CursorError::Invalid)
+        );
     }
 
     #[test]
@@ -295,22 +333,38 @@ mod tests {
     #[test]
     fn oversized_short_and_unknown_version_cursors_are_refused_cheaply() {
         let c = codec(1);
-        assert_eq!(QueryCursor::from_wire(vec![0; MAX_CURSOR_BYTES + 1]), Err(CursorError::TooLong));
+        assert_eq!(
+            QueryCursor::from_wire(vec![0; MAX_CURSOR_BYTES + 1]),
+            Err(CursorError::TooLong)
+        );
         for bytes in [vec![], vec![1], vec![1, 1], vec![1, 1, 0]] {
             let cur = QueryCursor::from_wire(bytes).unwrap();
-            assert_eq!(c.decode(&cur, QueryKind::MessageHistory, b""), Err(CursorError::Malformed));
+            assert_eq!(
+                c.decode(&cur, QueryKind::MessageHistory, b""),
+                Err(CursorError::Malformed)
+            );
         }
-        let good = c.encode(QueryKind::MessageHistory, b"", &position_u64(1)).unwrap();
+        let good = c
+            .encode(QueryKind::MessageHistory, b"", &position_u64(1))
+            .unwrap();
         let mut v2 = good.as_bytes().to_vec();
         v2[0] = 2;
         assert_eq!(
-            c.decode(&QueryCursor::from_wire(v2).unwrap(), QueryKind::MessageHistory, b""),
+            c.decode(
+                &QueryCursor::from_wire(v2).unwrap(),
+                QueryKind::MessageHistory,
+                b""
+            ),
             Err(CursorError::UnsupportedVersion(2))
         );
         let mut unknown_kind = good.as_bytes().to_vec();
         unknown_kind[1] = 99;
         assert_eq!(
-            c.decode(&QueryCursor::from_wire(unknown_kind).unwrap(), QueryKind::MessageHistory, b""),
+            c.decode(
+                &QueryCursor::from_wire(unknown_kind).unwrap(),
+                QueryKind::MessageHistory,
+                b""
+            ),
             Err(CursorError::Malformed)
         );
         assert_eq!(
@@ -321,7 +375,11 @@ mod tests {
         let mut lying = good.as_bytes().to_vec();
         lying[2] = 3;
         assert_eq!(
-            c.decode(&QueryCursor::from_wire(lying).unwrap(), QueryKind::MessageHistory, b""),
+            c.decode(
+                &QueryCursor::from_wire(lying).unwrap(),
+                QueryKind::MessageHistory,
+                b""
+            ),
             Err(CursorError::Malformed)
         );
     }
@@ -329,20 +387,43 @@ mod tests {
     #[test]
     fn page_size_is_defaulted_and_clamped_per_kind() {
         let c = codec(1);
-        let size = |limit| PageRequest { limit, cursor: None }.resolve(&c, QueryKind::TransferHistory, b"").unwrap().0;
+        let size = |limit| {
+            PageRequest {
+                limit,
+                cursor: None,
+            }
+            .resolve(&c, QueryKind::TransferHistory, b"")
+            .unwrap()
+            .0
+        };
         assert_eq!(size(None), 25);
-        assert_eq!(size(Some(0)), 1, "never an empty page that makes no progress");
+        assert_eq!(
+            size(Some(0)),
+            1,
+            "never an empty page that makes no progress"
+        );
         assert_eq!(size(Some(40)), 40);
         assert_eq!(size(Some(u32::MAX)), 100, "never above the kind's ceiling");
-        let audit = PageRequest { limit: Some(10_000), cursor: None }.resolve(&c, QueryKind::DeviceAudit, b"").unwrap().0;
+        let audit = PageRequest {
+            limit: Some(10_000),
+            cursor: None,
+        }
+        .resolve(&c, QueryKind::DeviceAudit, b"")
+        .unwrap()
+        .0;
         assert_eq!(audit, 500);
     }
 
     #[test]
     fn resolve_checks_the_cursor_against_the_query() {
         let c = codec(1);
-        let cur = c.encode(QueryKind::MessageHistory, b"A", &position_u64(5)).unwrap();
-        let req = PageRequest { limit: Some(10), cursor: Some(cur) };
+        let cur = c
+            .encode(QueryKind::MessageHistory, b"A", &position_u64(5))
+            .unwrap();
+        let req = PageRequest {
+            limit: Some(10),
+            cursor: Some(cur),
+        };
         let (limit, pos) = req.resolve(&c, QueryKind::MessageHistory, b"A").unwrap();
         assert_eq!((limit, read_position_u64(&pos.unwrap())), (10, Ok(5)));
         assert!(req.resolve(&c, QueryKind::MessageHistory, b"B").is_err());
@@ -352,13 +433,24 @@ mod tests {
     fn walking_every_page_visits_each_row_once_and_the_last_page_has_no_cursor() {
         let c = codec(1);
         let rows: Vec<u64> = (1..=23).collect();
-        let (mut seen, mut req) = (Vec::<u64>::new(), PageRequest { limit: Some(5), cursor: None });
+        let (mut seen, mut req) = (
+            Vec::<u64>::new(),
+            PageRequest {
+                limit: Some(5),
+                cursor: None,
+            },
+        );
         let mut pages = 0;
         loop {
             let (limit, after) = req.resolve(&c, QueryKind::MessageHistory, b"A").unwrap();
             let after = after.map(|p| read_position_u64(&p).unwrap()).unwrap_or(0);
             // The store query: rows after the position, fetching one extra.
-            let fetched: Vec<u64> = rows.iter().copied().filter(|r| *r > after).take(limit as usize + 1).collect();
+            let fetched: Vec<u64> = rows
+                .iter()
+                .copied()
+                .filter(|r| *r > after)
+                .take(limit as usize + 1)
+                .collect();
             let page = Page::from_fetched(fetched, limit, |last| {
                 c.encode(QueryKind::MessageHistory, b"A", &position_u64(*last))
             })
@@ -366,7 +458,12 @@ mod tests {
             seen.extend(&page.items);
             pages += 1;
             match page.next {
-                Some(next) => req = PageRequest { limit: Some(5), cursor: Some(next) },
+                Some(next) => {
+                    req = PageRequest {
+                        limit: Some(5),
+                        cursor: Some(next),
+                    }
+                }
                 None => break,
             }
         }

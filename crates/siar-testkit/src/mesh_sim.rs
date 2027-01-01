@@ -6,7 +6,7 @@
 //! disappearing between ticks).
 //!
 //! **Rewritten against `siar-dtn-bundle`, not the retired `siar-dtn`**
-//! (see `MIGRATION.md`, step 6) — three real consequences of that
+//! — three real consequences of that
 //! move, not cosmetic renames:
 //!
 //! - `siar_dtn_bundle::store::BundleStore` is an `async_trait`, unlike

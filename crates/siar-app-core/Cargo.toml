@@ -6,7 +6,33 @@ license = "AGPL-3.0-or-later"
 rust-version = "1.100"   # inherits the iroh/stoolap floor via siar-messaging
 description = "The Siar application core: owns MessageService/GroupService, drains AppCommands, publishes UI state. Links no GUI toolkit, so a window, a daemon or a test can host it."
 
+[features]
+default = []
+# Voice calls. Pulls in Opus, ALSA and dav1d, so headless/musl builds leave it off.
+calls = [
+    "dep:siar-call-adapters",
+    "dep:siar-media-audio",
+    "dep:siar-call-coordinator",
+    "dep:siar-call-core",
+    "dep:siar-call-io",
+    "dep:siar-call-protocol",
+    "dep:siar-call-runtime",
+    "dep:siar-call-security",
+    "dep:siar-media-hw",
+    "dep:ed25519-dalek",
+]
+
 [dependencies]
+siar-call-adapters = { workspace = true, optional = true }
+siar-call-coordinator = { workspace = true, optional = true }
+siar-call-core = { workspace = true, optional = true }
+siar-call-io = { workspace = true, optional = true }
+siar-call-protocol = { workspace = true, optional = true }
+siar-call-runtime = { workspace = true, optional = true }
+siar-call-security = { workspace = true, optional = true }
+siar-media-hw = { workspace = true, optional = true }
+siar-media-audio = { path = "../siar-media-audio", optional = true }
+ed25519-dalek = { workspace = true, optional = true }
 siar-domain.workspace = true
 siar-ui-state.workspace = true
 siar-ui-model.workspace = true
@@ -21,6 +47,10 @@ siar-protocol.workspace = true
 siar-media-image.workspace = true
 siar-voice-message.workspace = true
 siar-identity-multidevice.workspace = true
+siar-identity-audit-recorder.workspace = true
+siar-emergency = { path = "../siar-emergency" }
+siar-emergency-service = { path = "../siar-emergency-service" }
+siar-event-log.workspace = true
 siar-backup.workspace = true
 tokio.workspace = true
 tracing.workspace = true
@@ -35,3 +65,6 @@ uuid.workspace = true
 blake3.workspace = true
 thiserror.workspace = true
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
+
+[dev-dependencies]
+siar-media-core.workspace = true

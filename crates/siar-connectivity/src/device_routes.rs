@@ -1,5 +1,5 @@
 //! Device-to-endpoint hints — moved here from the retired
-//! `siar-routing::device_routes` (see `MIGRATION.md`, step 5): this is
+//! `siar-routing::device_routes`: this is
 //! the transport-address glue `siar-routing-policy` deliberately has
 //! no equivalent of (that crate has zero transport dependency by
 //! design), so it belongs alongside [`crate::transport_manager`], not

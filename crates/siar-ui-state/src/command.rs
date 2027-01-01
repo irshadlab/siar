@@ -15,6 +15,19 @@ use siar_domain::{
     MessageText,
 };
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmergencyKind {
+    Sos,
+    Safe,
+    Medical,
+    Trapped,
+    Food,
+    Water,
+    Shelter,
+    Evacuate,
+    Hazard,
+}
+
 #[derive(Debug, Clone)]
 pub enum AppCommand {
     SendMessage {
@@ -96,6 +109,55 @@ pub enum AppCommand {
         conversation: ConversationId,
         new_member: AccountId,
         input: AddMemberInput,
+    },
+    /// Alert every saved contact.
+    SendEmergencyAlert {
+        kind: EmergencyKind,
+        note: String,
+        /// (latitude, longitude) in millionths of a degree, only if the
+        /// person chose to share it.
+        location: Option<(i32, i32)>,
+    },
+    /// Fetch and play a received voice message.
+    PlayVoiceMessage {
+        message_id: MessageId,
+        reference: AttachmentReference,
+    },
+    StopVoicePlayback,
+    StartVoiceRecording {
+        conversation: ConversationId,
+    },
+    /// Stop recording; send it, or throw it away.
+    FinishVoiceRecording {
+        send: bool,
+    },
+    /// Ring a saved contact (voice).
+    StartCall {
+        peer: AccountId,
+    },
+    /// Ring a saved contact with video.
+    StartVideoCall {
+        peer: AccountId,
+    },
+    SetCallCamera {
+        call: crate::CallKey,
+        on: bool,
+    },
+    AcceptCall {
+        call: crate::CallKey,
+    },
+    /// Decline, cancel or hang up, whichever fits the call’s state.
+    EndCall {
+        call: crate::CallKey,
+    },
+    SetCallMuted {
+        call: crate::CallKey,
+        muted: bool,
+    },
+    /// Admin only: remove an account (all of its devices) from a group.
+    RemoveGroupMember {
+        conversation: ConversationId,
+        member: AccountId,
     },
     SendGroupMessage {
         conversation: ConversationId,

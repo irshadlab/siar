@@ -144,9 +144,18 @@ pub(crate) fn tombstone_count(dir: &Path) -> usize {
 
 /// Record a removal notice as if an earlier delivery attempt had failed (tests only).
 #[cfg(test)]
-pub(crate) fn add_tombstone(dir: &Path, device_id: DeviceId, ticket: String, created_at_millis: u64) {
+pub(crate) fn add_tombstone(
+    dir: &Path,
+    device_id: DeviceId,
+    ticket: String,
+    created_at_millis: u64,
+) {
     let mut sync = load_sync(dir);
-    sync.tombstones.push(Tombstone { device_id, ticket, created_at_millis });
+    sync.tombstones.push(Tombstone {
+        device_id,
+        ticket,
+        created_at_millis,
+    });
     save_sync(dir, &sync).unwrap();
 }
 
@@ -438,13 +447,9 @@ impl Core {
                 (Approver::Root(root), _) => {
                     offers.approve(device, now, root, self.local_account, 1)
                 }
-                (Approver::Delegate(delegation), Some(key)) => offers.approve_delegated(
-                    device,
-                    now,
-                    delegation,
-                    |m| key.sign(m).to_bytes(),
-                    1,
-                ),
+                (Approver::Delegate(delegation), Some(key)) => {
+                    offers.approve_delegated(device, now, delegation, |m| key.sign(m).to_bytes(), 1)
+                }
                 (Approver::Delegate(_), None) => Err(LinkError::BadCertificate),
             }
             .map_err(|e| e.to_string())?;
@@ -474,6 +479,9 @@ impl Core {
         });
         save_linked(&self.data_dir, &linked)
             .map_err(|e| format!("couldn’t save the device: {e}"))?;
+        if let Some(audit) = &self.audit {
+            audit.linked(account_id, device).await;
+        }
         if share_contacts {
             // Remember the choice: contacts added from now on follow the same rule.
             let mut sync = load_sync(&self.data_dir);
@@ -504,12 +512,8 @@ impl Core {
             .map_err(|e| format!("the new device couldn’t be reached: {e}"))?;
         // Tell every contact the account has a new device (best effort; it is
         // repeated at start-up for any contact that was offline).
-        self.announce_device(
-            root_public_key,
-            certificate,
-            pending.request.ticket.clone(),
-        )
-        .await;
+        self.announce_device(root_public_key, certificate, pending.request.ticket.clone())
+            .await;
         self.refresh_link_state();
         Ok(())
     }
@@ -552,6 +556,9 @@ impl Core {
             }
         }
         self.announce_removals(&[device]).await;
+        if let Some(audit) = &self.audit {
+            audit.revoked(self.local_account, device).await;
+        }
         // Take it out of the groups it was added to.
         self.remove_device_from_groups(device).await;
         // Tell the removed device itself too. If it is offline this is retried (start-up and a
@@ -648,7 +655,12 @@ impl Core {
     pub async fn link_revoke_approval(&self, device: DeviceId) -> Result<(), String> {
         root_key_for_offers(&self.data_dir)?;
         let mut file = DelegationFile::load(&self.data_dir);
-        let Some(serial) = file.granted.iter().find(|(d, _)| *d == device).map(|(_, s)| *s) else {
+        let Some(serial) = file
+            .granted
+            .iter()
+            .find(|(d, _)| *d == device)
+            .map(|(_, s)| *s)
+        else {
             return Err("That device was not allowed to approve devices.".into());
         };
         file.granted.retain(|(d, _)| *d != device);
@@ -668,8 +680,10 @@ impl Core {
                 )
                 .await;
         }
-        self.hub
-            .notify(NoticeLevel::Info, "That device can no longer approve new devices.");
+        self.hub.notify(
+            NoticeLevel::Info,
+            "That device can no longer approve new devices.",
+        );
         Ok(())
     }
 
@@ -688,7 +702,8 @@ impl Core {
             || d.account_id != joined.account_id
             || d.delegate_device_id != self.my_device
             || d.delegate_public_key != self.local_key
-            || d.verify_signature(&RootPublicKey(joined.root_public_key)).is_err()
+            || d.verify_signature(&RootPublicKey(joined.root_public_key))
+                .is_err()
             || !d.is_active(millis_now())
         {
             tracing::warn!(?from, "ignoring an approval grant that did not check out");
@@ -703,8 +718,10 @@ impl Core {
             tracing::warn!(error = %e, "couldn’t save the approval grant");
             return;
         }
-        self.hub
-            .notify(NoticeLevel::Info, "This device can now approve new devices.");
+        self.hub.notify(
+            NoticeLevel::Info,
+            "This device can now approve new devices.",
+        );
         self.refresh_link_state();
     }
 
@@ -747,7 +764,10 @@ impl Core {
         if !self.data_dir.join(JOINED_FILE).exists()
             || !self.sibling_endpoints().iter().any(|(_, a)| a.id == from)
         {
-            tracing::warn!(?from, "ignoring a removal notice that did not come from our approver");
+            tracing::warn!(
+                ?from,
+                "ignoring a removal notice that did not come from our approver"
+            );
             return;
         }
         // Confirm first so the remover stops retrying, then leave.
@@ -811,11 +831,7 @@ impl Core {
             let msg = LinkMessage::ContactAdded {
                 ticket: ticket_text.to_owned(),
             };
-            if let Err(e) = self
-                .service
-                .send_wire(addr, &WireMessage::Link(msg))
-                .await
-            {
+            if let Err(e) = self.service.send_wire(addr, &WireMessage::Link(msg)).await {
                 tracing::debug!(error = %e, "couldn’t reach a linked device with a new contact");
             }
         }
@@ -824,7 +840,10 @@ impl Core {
     async fn handle_contact_added(&self, from: iroh::EndpointId, ticket_text: String) {
         let siblings = self.sibling_endpoints();
         if !siblings.iter().any(|(_, a)| a.id == from) {
-            tracing::warn!(?from, "ignoring a contact pushed by a device that is not linked");
+            tracing::warn!(
+                ?from,
+                "ignoring a contact pushed by a device that is not linked"
+            );
             return;
         }
         let Ok(ticket) = PeerTicket::decode(&ticket_text) else {
@@ -841,10 +860,13 @@ impl Core {
         if self.import_contacts(std::slice::from_ref(&ticket_text)) == 0 {
             return; // already known: nothing to tell anyone (this is what ends relaying)
         }
-        self.hub
-            .notify(NoticeLevel::Info, "A contact from your other device was added here.");
+        self.hub.notify(
+            NoticeLevel::Info,
+            "A contact from your other device was added here.",
+        );
         if !self.data_dir.join(JOINED_FILE).exists() {
-            self.push_contact_to_siblings(&ticket_text, Some(from)).await;
+            self.push_contact_to_siblings(&ticket_text, Some(from))
+                .await;
         }
     }
 
@@ -1169,7 +1191,9 @@ impl Core {
             }
             LinkMessage::DeviceRemoved { device_id } => self.handle_device_removed(from, device_id),
             LinkMessage::ContactAdded { ticket } => self.handle_contact_added(from, ticket).await,
-            LinkMessage::GrantApproval { delegation } => self.handle_grant_approval(from, &delegation),
+            LinkMessage::GrantApproval { delegation } => {
+                self.handle_grant_approval(from, &delegation)
+            }
             LinkMessage::RevokeApproval { serial } => self.handle_revoke_approval(from, serial),
             LinkMessage::KeyPackageRequest => self.handle_key_package_request(from).await,
             LinkMessage::OwnKeyPackage { key_package } => {
@@ -1325,10 +1349,9 @@ impl Core {
             );
             return;
         };
-        let (Some((cert, delegation)), Ok(ticket)) = (
-            decode_chain(certificate),
-            PeerTicket::decode(device_ticket),
-        ) else {
+        let (Some((cert, delegation)), Ok(ticket)) =
+            (decode_chain(certificate), PeerTicket::decode(device_ticket))
+        else {
             tracing::warn!(?from, "ignoring a malformed device announcement");
             return;
         };

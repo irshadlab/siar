@@ -1,5 +1,5 @@
 //! next.md §90's `TransportManager`, rewritten against
-//! `siar-routing-policy` (see `MIGRATION.md`, step 5) — this crate's
+//! `siar-routing-policy` — this crate's
 //! prior version built it on the now-retired `siar-routing::PathTable`.
 //!
 //! **What changed, and why call sites elsewhere in this workspace will
@@ -7,8 +7,8 @@
 //! (network identity) directly; `siar_routing_policy::PathCandidate`
 //! keys on `siar_domain::DeviceId` (application/contact identity) by
 //! design (see that crate's own `types.rs` doc comments). This isn't a
-//! cosmetic rename — it's the real identity-mismatch reconciliation
-//! `MIGRATION.md` was written to resolve, and it means a caller that
+//! cosmetic rename — it's an identity-mismatch resolution,
+//! and it means a caller that
 //! only ever knew an `EndpointId` (mDNS, a live connection) now needs
 //! [`crate::device_routes::DeviceRoutes`] to resolve one before this
 //! type can do anything useful with it. **Real, named gap** (see
@@ -59,7 +59,7 @@ pub struct CandidateTable {
     link_health: Mutex<HashMap<(DeviceId, TransportKind), LinkHealth>>,
     /// When each candidate was last (re)confirmed by
     /// [`Self::sync_local_peers`] — a real, named gap in this crate's
-    /// first pass (`MIGRATION.md` step 5): the old `PathTable::
+    /// first pass: the old `PathTable::
     /// remove_stale` actively evicted entries no longer refreshed by
     /// mDNS, but nothing tracked an equivalent timestamp on
     /// `PathCandidate` itself (it has no such field, by that crate's

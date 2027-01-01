@@ -102,10 +102,16 @@ mod tests {
         let (n, r, stop) = (need.clone(), runs.clone(), CancellationToken::new());
         let stop2 = stop.clone();
         let task = tokio::spawn(async move {
-            auto_restart_once(move || n.load(Ordering::SeqCst), MS(60), MS(5), &stop2, || async move {
-                r.fetch_add(1, Ordering::SeqCst);
-                Ok(())
-            })
+            auto_restart_once(
+                move || n.load(Ordering::SeqCst),
+                MS(60),
+                MS(5),
+                &stop2,
+                || async move {
+                    r.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                },
+            )
             .await
         });
         tokio::time::sleep(MS(15)).await;
@@ -120,10 +126,16 @@ mod tests {
     async fn a_failed_restart_is_reported_once_and_never_retried() {
         let runs = Arc::new(AtomicUsize::new(0));
         let r = runs.clone();
-        let out = auto_restart_once(|| true, MS(5), MS(5), &CancellationToken::new(), || async move {
-            r.fetch_add(1, Ordering::SeqCst);
-            Err(RestartError::DidNotStop)
-        })
+        let out = auto_restart_once(
+            || true,
+            MS(5),
+            MS(5),
+            &CancellationToken::new(),
+            || async move {
+                r.fetch_add(1, Ordering::SeqCst);
+                Err(RestartError::DidNotStop)
+            },
+        )
         .await;
         assert_eq!(out, AutoRestart::Failed(RestartError::DidNotStop));
         tokio::time::sleep(MS(40)).await;

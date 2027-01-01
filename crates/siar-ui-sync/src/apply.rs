@@ -264,6 +264,12 @@ fn apply_update(s: &mut Slices, u: &SectionUpdate) {
             devices.set_devices(list.iter().map(Into::into).collect());
             s.devices = devices;
         }
+        (SectionKey::Voice, Section::Voice(v)) => {
+            s.voice = v.into();
+        }
+        (SectionKey::Calls, Section::Calls(c)) => {
+            s.calls = c.into();
+        }
         (SectionKey::Link, Section::Link(l)) => {
             s.link = l.into();
         }

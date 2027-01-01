@@ -136,7 +136,7 @@ pub struct MemberDevice {
 /// this with a device registry (`siar_identity_multidevice::
 /// directory::DeviceDirectory` — a different, concrete type of the
 /// same name, this workspace's real one since `siar_domain`'s former
-/// `DeviceRegistry` was retired, see `MIGRATION.md`) plus a
+/// `DeviceRegistry` was retired) plus a
 /// contact/ticket store; tests can supply a closure-backed stub.
 pub trait DeviceDirectory: Send + Sync {
     fn devices_for(&self, account: AccountId) -> Vec<MemberDevice>;

@@ -1,6 +1,6 @@
 //! Congestion-ceiling signal — ported from the retired
-//! `siar-routing::scheduler::PriorityScheduler::congestion_ceiling`
-//! (see `MIGRATION.md`, step 4). next.md §93's original reasoning:
+//! `siar-routing::scheduler::PriorityScheduler::congestion_ceiling`.
+//! next.md §93's original reasoning:
 //! "BLE scheduler may send only P0-P3 under congestion" — backlog in
 //! a bounded queue's lower tiers is itself a legitimate congestion
 //! signal (the same active-queue-management reading networking's own
@@ -14,7 +14,7 @@
 //! belongs to `siar_protocol_ext::scheduler::FairScheduler` (see
 //! [`crate::dispatch::RouteDispatchQueue`], which wraps it) — adding a
 //! second competing queue type here would be exactly the "two crates
-//! doing the same job" problem `MIGRATION.md` was written to avoid,
+//! doing the same job" problem,
 //! not a faithful port. [`CongestionTracker`] is occupancy-only: a
 //! caller that already enqueues/dequeues through its own
 //! `FairScheduler`/`RouteDispatchQueue` reports each event here

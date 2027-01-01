@@ -9,9 +9,9 @@ mod attach;
 pub mod bootstrap;
 pub mod contact_devices;
 pub mod copy_tracking;
+pub mod core;
 pub mod delegation_chain;
 mod group_devices;
-pub mod core;
 mod history;
 mod host;
 mod link_flow;
@@ -19,6 +19,9 @@ pub mod linking;
 pub use link_flow::{LinkOfferView, PendingLinkView};
 mod peers;
 pub use peers::conversation_for;
+mod audit;
+mod emergency;
+mod group_unread;
 pub mod power_gate;
 mod read_marks;
 mod security_log;
@@ -26,3 +29,8 @@ mod verification;
 
 #[cfg(test)]
 mod e2e_test;
+
+#[cfg(feature = "calls")]
+pub mod calls;
+#[cfg(feature = "calls")]
+pub mod voice;

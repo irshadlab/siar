@@ -457,6 +457,7 @@ fn groups_and_invites_sync_as_their_own_sections_without_key_material() {
         conversation_id: g,
         display_label: "crew".into(),
         member_count: 3,
+        members: Vec::new(),
         is_admin: true,
         epoch: 4,
     });
@@ -567,12 +568,18 @@ fn per_device_delivery_syncs_follows_updates_and_vanishes_when_closed() {
     let _ = server.diff(&w.s);
     let (mut client, mut cur) = mirror(&server, &w.s);
     let (m, other) = (MessageId::new(), DeviceId::new());
-    let view = |d, s| DeviceDeliveryView { device: d, state: s };
+    let view = |d, s| DeviceDeliveryView {
+        device: d,
+        state: s,
+    };
 
     w.s.message_info.open(m);
     w.s.message_info.set(
         m,
-        vec![view(None, DeliveryState::Delivered), view(Some(other), DeliveryState::Sent)],
+        vec![
+            view(None, DeliveryState::Delivered),
+            view(Some(other), DeliveryState::Sent),
+        ],
     );
     for f in &server.diff(&w.s) {
         assert_eq!(apply_delta(&mut client, &mut cur, f), Verdict::Apply);
@@ -583,18 +590,29 @@ fn per_device_delivery_syncs_follows_updates_and_vanishes_when_closed() {
     // The second device acknowledges: the window sees the change.
     w.s.message_info.set(
         m,
-        vec![view(None, DeliveryState::Delivered), view(Some(other), DeliveryState::Delivered)],
+        vec![
+            view(None, DeliveryState::Delivered),
+            view(Some(other), DeliveryState::Delivered),
+        ],
     );
     for f in &server.diff(&w.s) {
         assert_eq!(apply_delta(&mut client, &mut cur, f), Verdict::Apply);
     }
-    assert!(client.message_info.get(m).unwrap().iter().all(|v| v.state == DeliveryState::Delivered));
+    assert!(client
+        .message_info
+        .get(m)
+        .unwrap()
+        .iter()
+        .all(|v| v.state == DeliveryState::Delivered));
 
     // The window's own selection survives a full resync (reconnect)...
     client.message_info.open(m);
     apply_snapshot(&mut client, &mut cur, &server.snapshot(&w.s)).unwrap();
     assert_eq!(client.message_info.opened(), Some(m));
-    assert!(client.message_info.get(m).is_some(), "...and the snapshot re-supplies the data");
+    assert!(
+        client.message_info.get(m).is_some(),
+        "...and the snapshot re-supplies the data"
+    );
 
     // Closing on the daemon removes it from the window.
     w.s.message_info.forget(m);

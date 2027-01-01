@@ -1,8 +1,7 @@
 //! §8 "Device Certificate", §9 "Device Certificate Semantics", §30
 //! "Device Expiry".
 //!
-//! **Resolved reconciliation** (see `MIGRATION.md`'s device-certificate
-//! section): this workspace used to also have a *different* certificate
+//! **Note**: this workspace used to also have a *different* certificate
 //! model, `siar_crypto::device_cert::DeviceCertificate` — device-
 //! vouches-for-device, no account root key involved, built against an
 //! older doc ("plan.md §42"). That model has been retired in favor of

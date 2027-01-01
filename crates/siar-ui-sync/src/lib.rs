@@ -11,6 +11,7 @@
 
 pub mod apply;
 pub mod auto_restart;
+pub mod calls;
 pub mod client;
 pub mod commands;
 pub mod engine;
@@ -21,16 +22,17 @@ pub mod profile;
 pub mod restart;
 pub mod security;
 pub mod server;
+pub mod voice;
 pub mod wire;
 
 #[cfg(test)]
 mod tests;
 
 pub use apply::{apply_delta, apply_snapshot, ApplyError, ClientCursor, Verdict};
+pub use auto_restart::{auto_restart_once, AutoRestart};
 pub use client::run_remote;
 pub use commands::{WireCommand, WireCommandError};
 pub use engine::{capture, SyncServer};
 pub use restart::{restart_daemon, RestartError};
-pub use auto_restart::{auto_restart_once, AutoRestart};
 pub use server::UiSyncService;
 pub use wire::{Section, SectionKey, SectionUpdate, SyncFrame, SYNC_TOPIC};

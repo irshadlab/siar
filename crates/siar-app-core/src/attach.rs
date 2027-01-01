@@ -20,7 +20,9 @@ pub fn validate_voice_message(bytes: &[u8]) -> Result<siar_voice_message::VoiceM
         return Err("That voice message is too long.".into());
     }
     siar_voice_message::VoiceMessage::from_bytes(bytes).map_err(|e| match e {
-        siar_voice_message::VoiceMessageError::TooLong(_) => "That voice message is too long.".to_owned(),
+        siar_voice_message::VoiceMessageError::TooLong(_) => {
+            "That voice message is too long.".to_owned()
+        }
         _ => "That isn’t a valid voice message.".to_owned(),
     })
 }
@@ -70,7 +72,10 @@ pub async fn read_for_sending(path: &str) -> Result<(Vec<u8>, MediaType), String
     let media_type = media_type_for_path(p);
     // A recording is validated here, not on the peer: a client that wrote a broken container
     // should hear about it now rather than send something the recipient will reject.
-    if p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case(VOICE_EXTENSION)) {
+    if p.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case(VOICE_EXTENSION))
+    {
         validate_voice_message(&bytes)?;
     }
     Ok((bytes, media_type))
@@ -133,9 +138,11 @@ mod tests {
     fn received_voice_bytes_are_validated_with_a_sentence() {
         assert!(validate_voice_message(&voice_bytes()).is_ok());
         assert!(validate_voice_message(b"nope").is_err());
-        assert!(validate_voice_message(&vec![0u8; siar_voice_message::MAX_CONTAINER_BYTES + 1])
-            .unwrap_err()
-            .contains("too long"));
+        assert!(
+            validate_voice_message(&vec![0u8; siar_voice_message::MAX_CONTAINER_BYTES + 1])
+                .unwrap_err()
+                .contains("too long")
+        );
     }
 
     #[tokio::test]

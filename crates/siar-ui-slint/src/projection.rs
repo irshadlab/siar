@@ -19,8 +19,8 @@ use crate::hub::UiHub;
 use crate::slices::{EventView, NoticeLevel, Slices, VerificationState};
 use crate::text;
 use crate::ui::{
-    AppState, ContactRow, ConversationRow, DeviceRow, EventRow, GroupRow, InviteRow, MainWindow,
-    InfoRow, MessageRow, NoticeKind, PendingLinkRow,
+    AppState, ContactRow, ConversationRow, DeviceRow, EventRow, GroupRow, InfoRow, InviteRow,
+    MainWindow, MessageRow, NoticeKind, PendingLinkRow,
 };
 
 /// Longest edge, in logical px, an inline preview is drawn at.
@@ -503,7 +503,11 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
                             (true, None) => "First device".to_owned(),
                             (true, Some(_)) => format!("Device {}", i + 1),
                         };
-                        InfoRow { label: label.into(), state_label: state_label.into(), state_icon }
+                        InfoRow {
+                            label: label.into(),
+                            state_label: state_label.into(),
+                            state_icon,
+                        }
                     })
                     .collect::<Vec<InfoRow>>()
             })

@@ -15,8 +15,8 @@ use crate::events::{Delivery, Topic};
 use crate::health::HealthReport;
 use crate::lifecycle::RuntimeState;
 
-pub const PROTOCOL_VERSION: u16 = 1;
-pub const MIN_PROTOCOL_VERSION: u16 = 1;
+pub const PROTOCOL_VERSION: u16 = 2;
+pub const MIN_PROTOCOL_VERSION: u16 = 2;
 pub const MAX_FRAME: usize = 1 << 20;
 
 /// §19. Ordered: a higher role includes the lower ones.
@@ -317,9 +317,11 @@ mod tests {
 
     #[test]
     fn version_negotiation() {
-        assert_eq!(negotiate_version(1, 1), Some(1));
+        // Version 2 changed the UI sync layout, so a v1 peer is refused outright.
+        assert_eq!(negotiate_version(1, 1), None);
+        assert_eq!(negotiate_version(2, 2), Some(2));
         assert_eq!(negotiate_version(1, 9), Some(PROTOCOL_VERSION));
-        assert_eq!(negotiate_version(2, 9), None);
+        assert_eq!(negotiate_version(3, 9), None);
         assert_eq!(negotiate_version(0, 0), None);
     }
 

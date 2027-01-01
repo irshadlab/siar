@@ -96,7 +96,6 @@ Power-aware relaying, service crash durability, and DTN wire fuzzing:
 
 ## Known gaps / open questions
 
-- **Resolved reconciliation**: The former next.md-era `siar-dtn` crate has been retired into `siar-dtn-bundle` (seen-bundle dedup ported) and local quota-bounded storage in `apps/emergency-node` (see [`MIGRATION.md`](../MIGRATION.md)).
 - **Encounter protocol transport/daemon wiring** (§27-31, §189 Phase 3) — `encounter.rs` provides the sans-IO protocol state machine and `inventory.rs` provides summary/selection, but daemon transport connection wiring (calling `EncounterSession`) remains open.
 - **Storage gate daemon integration** (§55-58, §189 Phase 7): `storage_gate.rs` now wires `StorageQuotas` and `PeerQuotaPolicy` to `siar-resource-limits::StorageReservations`; wiring `DtnStorageGate` into daemon runtime/service storage handlers remains open.
 - **No routing integration for gateway/route selection** (§189 Phase 5) — `routing_bridge` bridges policy *into* a bundle at construction; nothing calls `siar-routing-policy` for an actual route plan.

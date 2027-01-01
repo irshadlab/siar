@@ -73,7 +73,10 @@ mod tests {
     use super::*;
 
     fn view(state: DeliveryState) -> DeviceDeliveryView {
-        DeviceDeliveryView { device: None, state }
+        DeviceDeliveryView {
+            device: None,
+            state,
+        }
     }
 
     #[test]

@@ -114,6 +114,8 @@ pub struct Slices {
     pub contact_safety: HashMap<DeviceId, ContactSafety>,
     pub event_view: EventView,
     pub devices: DeviceListState,
+    pub calls: siar_ui_state::CallsState,
+    pub voice: siar_ui_state::VoiceState,
     pub network: NetworkStatus,
     /// Part 13 status; `None` until the host reports one.
     pub power: Option<crate::power::PowerStatus>,

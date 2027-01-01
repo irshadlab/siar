@@ -21,6 +21,7 @@ pub struct GroupDto {
     pub conversation_id: ConversationId,
     pub label: String,
     pub member_count: u32,
+    pub members: Vec<siar_domain::AccountId>,
     pub is_admin: bool,
     pub epoch: u64,
 }
@@ -31,6 +32,7 @@ impl From<&GroupSummary> for GroupDto {
             conversation_id: g.conversation_id,
             label: g.display_label.clone(),
             member_count: u32::try_from(g.member_count).unwrap_or(u32::MAX),
+            members: g.members.clone(),
             is_admin: g.is_admin,
             epoch: g.epoch,
         }
@@ -43,6 +45,7 @@ impl From<&GroupDto> for GroupSummary {
             conversation_id: g.conversation_id,
             display_label: g.label.clone(),
             member_count: g.member_count as usize,
+            members: g.members.clone(),
             is_admin: g.is_admin,
             epoch: g.epoch,
         }
@@ -89,6 +92,7 @@ mod tests {
             conversation_id: ConversationId::new(),
             display_label: "team".into(),
             member_count: 3,
+            members: Vec::new(),
             is_admin: true,
             epoch: 7,
         };

@@ -599,6 +599,8 @@ async fn group_invite_is_one_step_for_the_admin_and_one_tap_for_the_invitee() {
         "the invite is consumed"
     );
 
+    // B is looking elsewhere, so what arrives counts as unread.
+    b.hub.update(|s| s.selected = None);
     // Group messages flow admin → member…
     a.tx.send(AppCommand::SendGroupMessage {
         conversation: conv,
@@ -632,6 +634,64 @@ async fn group_invite_is_one_step_for_the_admin_and_one_tap_for_the_invitee() {
         })
     })
     .await;
+
+    // One more for B, after B's own reply (replying clears the badge).
+    a.tx.send(AppCommand::SendGroupMessage {
+        conversation: conv,
+        text: MessageText::parse("for later".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    wait_until("B has it unread", || {
+        b.hub.read(|s| {
+            s.conversations
+                .ordered()
+                .iter()
+                .any(|c| c.id == conv && c.unread_count == 1)
+        })
+    })
+    .await;
+
+    // Admin removes the member: the roster shrinks and nothing further is readable by them.
+    a.tx.send(AppCommand::RemoveGroupMember {
+        conversation: conv,
+        member: acct_b,
+    })
+    .await
+    .unwrap();
+    wait_until("B removed", || {
+        a.hub
+            .read(|s| s.groups.get(conv).is_some_and(|g| g.members == [acct_a]))
+    })
+    .await;
+    a.tx.send(AppCommand::SendGroupMessage {
+        conversation: conv,
+        text: MessageText::parse("after removal".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(!b.hub.read(|s| s
+        .timelines
+        .get(&conv)
+        .is_some_and(|t| t.visible().any(|e| text_of(e) == "after removal"))));
+
+    // B never opened the group, so its badge must survive a restart.
+    let unread_of = |n: &Node| {
+        n.hub.read(|s| {
+            s.conversations
+                .ordered()
+                .iter()
+                .find(|c| c.id == conv)
+                .map_or(0, |c| c.unread_count)
+        })
+    };
+    let before = unread_of(&b);
+    assert!(before > 0, "expected an unread group message");
+    b.core.shutdown_transport().await;
+    drop(b);
+    let b = start_node(&tmp.join("b")).await;
+    wait_until("badge restored", || unread_of(&b) == before).await;
 }
 
 fn open_events(n: &Node) -> usize {
@@ -943,7 +1003,8 @@ async fn a_second_device_links_through_the_same_commands_the_window_sends() {
 }
 
 fn notice_of(n: &Node) -> Option<(siar_ui_model::NoticeLevel, String)> {
-    n.hub.read(|s| s.notice.as_ref().map(|x| (x.level, x.text.clone())))
+    n.hub
+        .read(|s| s.notice.as_ref().map(|x| (x.level, x.text.clone())))
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -955,7 +1016,10 @@ async fn a_wrong_link_code_is_rejected_on_the_joining_device_right_away() {
     let b = start_node(&tmp.join("b")).await;
 
     a.hub.dispatch(AppCommand::LinkOpenOffer);
-    wait_until("the offer is shown", || a.hub.read(|s| s.link.offer.is_some())).await;
+    wait_until("the offer is shown", || {
+        a.hub.read(|s| s.link.offer.is_some())
+    })
+    .await;
     let offer = a.hub.read(|s| s.link.offer.clone()).unwrap();
 
     b.hub.dispatch(AppCommand::LinkJoin {
@@ -969,9 +1033,15 @@ async fn a_wrong_link_code_is_rejected_on_the_joining_device_right_away() {
     .await;
     let (level, text) = notice_of(&b).unwrap();
     assert_eq!(level, siar_ui_model::NoticeLevel::Warning);
-    assert!(text.contains("try again"), "the notice must say what to do next: {text}");
+    assert!(
+        text.contains("try again"),
+        "the notice must say what to do next: {text}"
+    );
     // ...without revealing *why* (wrong vs expired vs declined is an oracle for guessers).
-    assert!(b.core.link_join.lock().unwrap().is_none(), "nothing keeps waiting");
+    assert!(
+        b.core.link_join.lock().unwrap().is_none(),
+        "nothing keeps waiting"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1011,10 +1081,19 @@ async fn link_devices(a: &Node, b: &Node, share: bool) {
     a.hub.dispatch(AppCommand::LinkOpenOffer);
     wait_until("offer", || a.hub.read(|s| s.link.offer.is_some())).await;
     let offer = a.hub.read(|s| s.link.offer.clone()).unwrap();
-    b.hub.dispatch(AppCommand::LinkJoin { ticket_text: offer.ticket, code: offer.code });
-    wait_until("request waits on A", || a.hub.read(|s| !s.link.pending.is_empty())).await;
+    b.hub.dispatch(AppCommand::LinkJoin {
+        ticket_text: offer.ticket,
+        code: offer.code,
+    });
+    wait_until("request waits on A", || {
+        a.hub.read(|s| !s.link.pending.is_empty())
+    })
+    .await;
     let waiting = a.hub.read(|s| s.link.pending[0].device_id);
-    a.hub.dispatch(AppCommand::LinkApprove { device: waiting, share_contacts: share });
+    a.hub.dispatch(AppCommand::LinkApprove {
+        device: waiting,
+        share_contacts: share,
+    });
     wait_until("both list each other", || {
         a.hub.read(|s| s.devices.all().len() == 2) && b.hub.read(|s| s.devices.all().len() == 2)
     })
@@ -1042,15 +1121,24 @@ async fn a_contact_added_after_linking_reaches_the_other_device_in_both_directio
 
     // Linking is over; only now does A meet Carol.
     let (tc, td) = (ticket_of(&c), ticket_of(&d));
-    a.hub.dispatch(AppCommand::PairWithTicket { ticket_text: tc.clone() });
+    a.hub.dispatch(AppCommand::PairWithTicket {
+        ticket_text: tc.clone(),
+    });
     let conv_c = conv_of_ticket(&tc);
-    wait_until("B learns the contact A made after linking", || b.hub.read(|s| s.can_send(conv_c)))
-        .await;
+    wait_until("B learns the contact A made after linking", || {
+        b.hub.read(|s| s.can_send(conv_c))
+    })
+    .await;
 
     // And the other way: B meets Dan; A (the approver) learns him.
-    b.hub.dispatch(AppCommand::PairWithTicket { ticket_text: td.clone() });
+    b.hub.dispatch(AppCommand::PairWithTicket {
+        ticket_text: td.clone(),
+    });
     let conv_d = conv_of_ticket(&td);
-    wait_until("A learns the contact B made", || a.hub.read(|s| s.can_send(conv_d))).await;
+    wait_until("A learns the contact B made", || {
+        a.hub.read(|s| s.can_send(conv_d))
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1064,11 +1152,16 @@ async fn a_contact_is_not_pushed_to_a_device_the_person_chose_not_to_share_conta
     link_devices(&a, &b, false).await;
 
     let tc = ticket_of(&c);
-    a.hub.dispatch(AppCommand::PairWithTicket { ticket_text: tc.clone() });
+    a.hub.dispatch(AppCommand::PairWithTicket {
+        ticket_text: tc.clone(),
+    });
     let conv_c = conv_of_ticket(&tc);
     wait_until("A has the contact", || a.hub.read(|s| s.can_send(conv_c))).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(!b.hub.read(|s| s.can_send(conv_c)), "B was told a contact it was not meant to get");
+    assert!(
+        !b.hub.read(|s| s.can_send(conv_c)),
+        "B was told a contact it was not meant to get"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1082,13 +1175,22 @@ async fn a_removed_device_is_told_directly_leaves_the_account_and_the_remover_st
     let b_data = b.core.data_dir.clone();
     assert!(b_data.join("joined_account.bin").exists());
 
-    a.hub.dispatch(AppCommand::LinkRevoke { device: device_of(&b) });
-    wait_until("B has left the account", || !b_data.join("joined_account.bin").exists()).await;
+    a.hub.dispatch(AppCommand::LinkRevoke {
+        device: device_of(&b),
+    });
+    wait_until("B has left the account", || {
+        !b_data.join("joined_account.bin").exists()
+    })
+    .await;
     wait_until("B is told", || {
         notice_of(&b).is_some_and(|(_, t)| t.contains("removed from the account"))
     })
     .await;
-    assert_eq!(b.hub.read(|s| s.devices.all().len()), 1, "B lists only itself now");
+    assert_eq!(
+        b.hub.read(|s| s.devices.all().len()),
+        1,
+        "B lists only itself now"
+    );
     wait_until("A stops retrying once B confirms", || {
         crate::link_flow::tombstone_count(&a.core.data_dir) == 0
     })
@@ -1106,11 +1208,19 @@ async fn a_removal_that_could_not_be_delivered_at_first_is_delivered_on_retry() 
     let b_data = b.core.data_dir.clone();
 
     // The notice is on file (the first attempt never landed), B still thinks it is a member.
-    crate::link_flow::add_tombstone(&a.core.data_dir, device_of(&b), ticket_of(&b), 10_000_000_000_000);
+    crate::link_flow::add_tombstone(
+        &a.core.data_dir,
+        device_of(&b),
+        ticket_of(&b),
+        10_000_000_000_000,
+    );
     assert!(b_data.join("joined_account.bin").exists());
 
     a.core.deliver_tombstones().await; // what the periodic tick / start-up does
-    wait_until("B leaves on the retry", || !b_data.join("joined_account.bin").exists()).await;
+    wait_until("B leaves on the retry", || {
+        !b_data.join("joined_account.bin").exists()
+    })
+    .await;
     wait_until("the retry is confirmed and stops", || {
         crate::link_flow::tombstone_count(&a.core.data_dir) == 0
     })
@@ -1129,7 +1239,9 @@ async fn a_forged_removal_from_anyone_but_the_approver_is_ignored_and_stale_noti
     let b_data = b.core.data_dir.clone();
 
     // C tells B "you were removed". B must not obey: only its approver can say that.
-    let b_addr = siar_messaging::PeerTicket::decode(&ticket_of(&b)).unwrap().endpoint_addr;
+    let b_addr = siar_messaging::PeerTicket::decode(&ticket_of(&b))
+        .unwrap()
+        .endpoint_addr;
     c.core
         .service
         .send_wire(
@@ -1141,11 +1253,19 @@ async fn a_forged_removal_from_anyone_but_the_approver_is_ignored_and_stale_noti
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(b_data.join("joined_account.bin").exists(), "B left on a stranger's say-so");
+    assert!(
+        b_data.join("joined_account.bin").exists(),
+        "B left on a stranger's say-so"
+    );
     assert_eq!(b.hub.read(|s| s.devices.all().len()), 2);
 
     // A notice older than the retention period is dropped, not retried forever.
-    crate::link_flow::add_tombstone(&a.core.data_dir, siar_domain::DeviceId::new(), ticket_of(&c), 1);
+    crate::link_flow::add_tombstone(
+        &a.core.data_dir,
+        siar_domain::DeviceId::new(),
+        ticket_of(&c),
+        1,
+    );
     assert_eq!(crate::link_flow::tombstone_count(&a.core.data_dir), 1);
     a.core.deliver_tombstones().await;
     assert_eq!(crate::link_flow::tombstone_count(&a.core.data_dir), 0);
@@ -1163,15 +1283,24 @@ async fn a_message_to_a_contact_with_two_devices_shows_each_devices_own_delivery
 
     let (ta, tc) = (ticket_of(&a), ticket_of(&c));
     let (conv_a_c, conv_c_a) = (conv_of_ticket(&tc), conv_of_ticket(&ta));
-    a.hub.dispatch(AppCommand::PairWithTicket { ticket_text: tc.clone() });
-    c.hub.dispatch(AppCommand::PairWithTicket { ticket_text: ta.clone() });
+    a.hub.dispatch(AppCommand::PairWithTicket {
+        ticket_text: tc.clone(),
+    });
+    c.hub.dispatch(AppCommand::PairWithTicket {
+        ticket_text: ta.clone(),
+    });
     wait_until("A and C paired", || {
         a.hub.read(|s| s.can_send(conv_a_c)) && c.hub.read(|s| s.can_send(conv_c_a))
     })
     .await;
     link_devices(&a, &b, true).await;
     wait_until("C recorded Alice's second device", || {
-        !c.core.contact_devices.lock().unwrap().siblings_of(conv_c_a).is_empty()
+        !c.core
+            .contact_devices
+            .lock()
+            .unwrap()
+            .siblings_of(conv_c_a)
+            .is_empty()
     })
     .await;
 
@@ -1182,7 +1311,10 @@ async fn a_message_to_a_contact_with_two_devices_shows_each_devices_own_delivery
     let sent = || {
         c.hub.read(|s| {
             s.timelines.get(&conv_c_a).and_then(|t| {
-                t.visible().filter(|e| e.from_me).last().map(|e| e.message_id)
+                t.visible()
+                    .filter(|e| e.from_me)
+                    .last()
+                    .map(|e| e.message_id)
             })
         })
     };
@@ -1196,48 +1328,83 @@ async fn a_message_to_a_contact_with_two_devices_shows_each_devices_own_delivery
     })
     .await;
     let d = c.core.delivery_by_device(id);
-    assert_eq!(d[0].device, None, "first entry is the contact's first device");
-    assert_eq!(d[1].device, Some(device_of(&b)), "second entry is Bob’s device");
+    assert_eq!(
+        d[0].device, None,
+        "first entry is the contact's first device"
+    );
+    assert_eq!(
+        d[1].device,
+        Some(device_of(&b)),
+        "second entry is Bob’s device"
+    );
 
     // The "any device" rule: put the first device back to "sent, unconfirmed" while the other
     // device has it. The message must read as delivered, not stall at sent.
-    c.core.messages.update_delivery_state(id, DeliveryState::Sent).unwrap();
-    c.hub.update(|s| s.timeline_mut(conv_c_a).update_delivery_state(id, DeliveryState::Sent));
+    c.core
+        .messages
+        .update_delivery_state(id, DeliveryState::Sent)
+        .unwrap();
+    c.hub.update(|s| {
+        s.timeline_mut(conv_c_a)
+            .update_delivery_state(id, DeliveryState::Sent)
+    });
     wait_until("the overall state follows the device that has it", || {
         c.hub.read(|s| {
-            s.timelines
-                .get(&conv_c_a)
-                .and_then(|t| t.visible().find(|e| e.message_id == id).map(|e| e.delivery_state))
-                == Some(DeliveryState::Delivered)
+            s.timelines.get(&conv_c_a).and_then(|t| {
+                t.visible()
+                    .find(|e| e.message_id == id)
+                    .map(|e| e.delivery_state)
+            }) == Some(DeliveryState::Delivered)
         })
     })
     .await;
 
     // The window asks for this message's info: it gets one row per device, attributed.
-    c.hub.dispatch(AppCommand::LoadMessageInfo { message_id: id });
+    c.hub
+        .dispatch(AppCommand::LoadMessageInfo { message_id: id });
     wait_until("the info panel has its rows", || {
-        c.hub.read(|s| s.message_info.get(id).is_some_and(|d| d.len() == 2))
+        c.hub
+            .read(|s| s.message_info.get(id).is_some_and(|d| d.len() == 2))
     })
     .await;
     let rows = c.hub.read(|s| s.message_info.get(id).unwrap().to_vec());
     assert_eq!(rows[0].device, None);
     assert_eq!(rows[1].device, Some(device_of(&b)));
     // Closing it makes the daemon forget and stop refreshing it.
-    c.hub.dispatch(AppCommand::CloseMessageInfo { message_id: id });
-    wait_until("the info is dropped", || c.hub.read(|s| s.message_info.get(id).is_none())).await;
+    c.hub
+        .dispatch(AppCommand::CloseMessageInfo { message_id: id });
+    wait_until("the info is dropped", || {
+        c.hub.read(|s| s.message_info.get(id).is_none())
+    })
+    .await;
     assert!(c.core.watched_info.lock().unwrap().is_empty());
 }
 
 /// `joiner` asks `approver` to link it, and `approver`'s person says yes (no contact sharing).
 async fn join_through(approver: &Node, joiner: &Node) {
     approver.hub.dispatch(AppCommand::LinkOpenOffer);
-    wait_until("offer shown", || approver.hub.read(|s| s.link.offer.is_some())).await;
+    wait_until("offer shown", || {
+        approver.hub.read(|s| s.link.offer.is_some())
+    })
+    .await;
     let offer = approver.hub.read(|s| s.link.offer.clone()).unwrap();
-    joiner.hub.dispatch(AppCommand::LinkJoin { ticket_text: offer.ticket, code: offer.code });
-    wait_until("request waits", || approver.hub.read(|s| !s.link.pending.is_empty())).await;
+    joiner.hub.dispatch(AppCommand::LinkJoin {
+        ticket_text: offer.ticket,
+        code: offer.code,
+    });
+    wait_until("request waits", || {
+        approver.hub.read(|s| !s.link.pending.is_empty())
+    })
+    .await;
     let waiting = approver.hub.read(|s| s.link.pending[0].device_id);
-    approver.hub.dispatch(AppCommand::LinkApprove { device: waiting, share_contacts: false });
-    wait_until("joiner is in", || joiner.core.data_dir.join("joined_account.bin").exists()).await;
+    approver.hub.dispatch(AppCommand::LinkApprove {
+        device: waiting,
+        share_contacts: false,
+    });
+    wait_until("joiner is in", || {
+        joiner.core.data_dir.join("joined_account.bin").exists()
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -1259,12 +1426,19 @@ async fn a_delegated_device_links_a_third_device_without_ever_holding_the_root_k
     assert!(b.hub.read(|s| s.link.offer.is_none()));
 
     // A allows B. The key itself stays on A.
-    a.hub.dispatch(AppCommand::LinkGrantApproval { device: device_of(&b) });
+    a.hub.dispatch(AppCommand::LinkGrantApproval {
+        device: device_of(&b),
+    });
     wait_until("B holds the grant", || {
-        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_some()
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir)
+            .mine
+            .is_some()
     })
     .await;
-    assert!(!b.core.data_dir.join("root.key").exists(), "the root key must never reach B");
+    assert!(
+        !b.core.data_dir.join("root.key").exists(),
+        "the root key must never reach B"
+    );
 
     // Now C joins through B, and trusts the chain (B's signature + A's delegation).
     join_through(&b, &c).await;
@@ -1284,15 +1458,23 @@ async fn taking_the_permission_back_stops_the_delegate_from_approving() {
     let a = start_node(&tmp.join("a")).await;
     let b = start_node(&tmp.join("b")).await;
     link_devices(&a, &b, false).await;
-    a.hub.dispatch(AppCommand::LinkGrantApproval { device: device_of(&b) });
+    a.hub.dispatch(AppCommand::LinkGrantApproval {
+        device: device_of(&b),
+    });
     wait_until("B holds the grant", || {
-        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_some()
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir)
+            .mine
+            .is_some()
     })
     .await;
 
-    a.hub.dispatch(AppCommand::LinkRevokeApproval { device: device_of(&b) });
+    a.hub.dispatch(AppCommand::LinkRevokeApproval {
+        device: device_of(&b),
+    });
     wait_until("B loses it", || {
-        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_none()
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir)
+            .mine
+            .is_none()
     })
     .await;
     b.hub.update(|s| s.notice = None);
@@ -1321,11 +1503,23 @@ async fn a_forged_or_misdirected_grant_is_ignored() {
     let joined_account = crate::link_flow::joined_account_id(&b.core.data_dir).unwrap();
     let fake_root = RootIdentityKey::generate();
     let forged = ApprovalDelegation::issue(
-        &fake_root, joined_account, device_of(&b), b_ticket.ed25519_verifying, 1, 1_000, 1_000 + 60_000_000,
+        &fake_root,
+        joined_account,
+        device_of(&b),
+        b_ticket.ed25519_verifying,
+        1,
+        1_000,
+        1_000 + 60_000_000,
     );
     // Also a *valid shape* delegation naming a different device.
     let wrong_device = ApprovalDelegation::issue(
-        &fake_root, joined_account, siar_domain::DeviceId::new(), b_ticket.ed25519_verifying, 2, 1_000, 2_000,
+        &fake_root,
+        joined_account,
+        siar_domain::DeviceId::new(),
+        b_ticket.ed25519_verifying,
+        2,
+        1_000,
+        2_000,
     );
     for d in [forged, wrong_device] {
         stranger
@@ -1333,9 +1527,11 @@ async fn a_forged_or_misdirected_grant_is_ignored() {
             .service
             .send_wire(
                 b_ticket.endpoint_addr.clone(),
-                &siar_protocol::WireMessage::Link(siar_protocol::link::LinkMessage::GrantApproval {
-                    delegation: postcard::to_allocvec(&d).unwrap(),
-                }),
+                &siar_protocol::WireMessage::Link(
+                    siar_protocol::link::LinkMessage::GrantApproval {
+                        delegation: postcard::to_allocvec(&d).unwrap(),
+                    },
+                ),
             )
             .await
             .unwrap();
@@ -1349,7 +1545,13 @@ async fn a_forged_or_misdirected_grant_is_ignored() {
         .unwrap()
         .as_millis() as u64;
     let wrong_signature = ApprovalDelegation::issue(
-        &fake_root, joined_account, device_of(&b), b_ticket.ed25519_verifying, 3, now - 1_000, now + 600_000,
+        &fake_root,
+        joined_account,
+        device_of(&b),
+        b_ticket.ed25519_verifying,
+        3,
+        now - 1_000,
+        now + 600_000,
     );
     a.core
         .service
@@ -1363,7 +1565,9 @@ async fn a_forged_or_misdirected_grant_is_ignored() {
         .unwrap();
     tokio::time::sleep(Duration::from_secs(2)).await;
     assert!(
-        crate::delegation_chain::DelegationFile::load(&b.core.data_dir).mine.is_none(),
+        crate::delegation_chain::DelegationFile::load(&b.core.data_dir)
+            .mine
+            .is_none(),
         "B accepted a grant it should have refused"
     );
 }
@@ -1385,8 +1589,15 @@ async fn make_group_with(admin: &Node, member: &Node, name: &str) -> siar_domain
     };
     save_contact(admin, member, name).await;
     let before = admin.hub.read(|s| s.groups.ordered().len());
-    admin.tx.send(AppCommand::CreateGroup { founder: acct_a }).await.unwrap();
-    wait_until("group created", || admin.hub.read(|s| s.groups.ordered().len() == before + 1)).await;
+    admin
+        .tx
+        .send(AppCommand::CreateGroup { founder: acct_a })
+        .await
+        .unwrap();
+    wait_until("group created", || {
+        admin.hub.read(|s| s.groups.ordered().len() == before + 1)
+    })
+    .await;
     let conv = admin
         .hub
         .read(|s| s.groups.ordered().last().map(|g| g.conversation_id))
@@ -1400,14 +1611,26 @@ async fn make_group_with(admin: &Node, member: &Node, name: &str) -> siar_domain
                 peer_account: acct_m,
                 peer_device: dev_m,
                 peer_ticket_text: ticket_m,
-                key_package_bytes: base64::engine::general_purpose::STANDARD.decode(kp_m).unwrap(),
+                key_package_bytes: base64::engine::general_purpose::STANDARD
+                    .decode(kp_m)
+                    .unwrap(),
             },
         })
         .await
         .unwrap();
-    wait_until("invite arrives", || member.hub.read(|s| !s.pending_invites.pending().is_empty())).await;
-    member.tx.send(AppCommand::AcceptGroupInvite { conversation: conv }).await.unwrap();
-    wait_until("member joined", || member.hub.read(|s| s.groups.get(conv).is_some())).await;
+    wait_until("invite arrives", || {
+        member.hub.read(|s| !s.pending_invites.pending().is_empty())
+    })
+    .await;
+    member
+        .tx
+        .send(AppCommand::AcceptGroupInvite { conversation: conv })
+        .await
+        .unwrap();
+    wait_until("member joined", || {
+        member.hub.read(|s| s.groups.get(conv).is_some())
+    })
+    .await;
     conv
 }
 
@@ -1453,15 +1676,20 @@ async fn a_linked_device_joins_the_groups_one_at_a_time_and_leaves_them_when_unl
     })
     .await;
     wait_until("B joined the first group", || {
-        b.hub.read(|s| s.groups.get(g1).is_some() || s.groups.get(g2).is_some())
+        b.hub
+            .read(|s| s.groups.get(g1).is_some() || s.groups.get(g2).is_some())
     })
     .await;
     wait_until("B is in both groups", || {
-        b.hub.read(|s| s.groups.get(g1).is_some() && s.groups.get(g2).is_some())
+        b.hub
+            .read(|s| s.groups.get(g1).is_some() && s.groups.get(g2).is_some())
     })
     .await;
     assert_eq!(a.core.groups_added_for(device_of(&b)), 2);
-    assert!(b.hub.read(|s| s.pending_invites.pending().is_empty()), "joined without a prompt");
+    assert!(
+        b.hub.read(|s| s.pending_invites.pending().is_empty()),
+        "joined without a prompt"
+    );
 
     // Others' messages now reach B too, in both groups, and so do A's.
     x.tx.send(AppCommand::SendGroupMessage {
@@ -1481,17 +1709,33 @@ async fn a_linked_device_joins_the_groups_one_at_a_time_and_leaves_them_when_unl
     wait_until("A still reads group 1", || has_text(&a, g1, "from x")).await;
 
     // Unlinking B takes it out of both groups; the groups carry on for everyone else.
-    a.hub.dispatch(AppCommand::LinkRevoke { device: device_of(&b) });
-    wait_until("B is removed from the groups", || a.core.groups_added_for(device_of(&b)) == 0).await;
+    a.hub.dispatch(AppCommand::LinkRevoke {
+        device: device_of(&b),
+    });
+    wait_until("B is removed from the groups", || {
+        a.core.groups_added_for(device_of(&b)) == 0
+    })
+    .await;
     x.tx.send(AppCommand::SendGroupMessage {
         conversation: g1,
         text: MessageText::parse("after".into()).unwrap(),
     })
     .await
     .unwrap();
-    wait_until("A still reads after the removal", || has_text(&a, g1, "after")).await;
+    wait_until("A still reads after the removal", || {
+        has_text(&a, g1, "after")
+    })
+    .await;
     tokio::time::sleep(Duration::from_secs(3)).await;
-    assert!(!has_text(&b, g1, "after"), "the removed device must not read new messages");
+    assert!(
+        !has_text(&b, g1, "after"),
+        "the removed device must not read new messages"
+    );
+    assert_eq!(
+        a.core.audit.as_ref().expect("audit log").len().await,
+        2,
+        "one device linked, one removed"
+    );
 }
 
 /// What the chat list shows for `conversation` on `node`, if it exists.
@@ -1651,9 +1895,12 @@ async fn a_contacts_second_device_is_the_same_contact_in_both_directions() {
     let file_msg = c
         .hub
         .read(|s| {
-            s.timelines
-                .get(&conv_c_a)
-                .and_then(|t| t.visible().filter(|e| e.from_me).last().map(|e| e.message_id))
+            s.timelines.get(&conv_c_a).and_then(|t| {
+                t.visible()
+                    .filter(|e| e.from_me)
+                    .last()
+                    .map(|e| e.message_id)
+            })
         })
         .expect("Carol's file is in her timeline");
     wait_until("both devices confirm the file", || {
@@ -1902,10 +2149,19 @@ async fn a_voice_message_is_encrypted_delivered_and_validated_on_both_ends() {
         a.hub.read(|s| s.identity.ticket.clone()),
         b.hub.read(|s| s.identity.ticket.clone()),
     );
-    a.tx.send(AppCommand::PairWithTicket { ticket_text: ticket_b }).await.unwrap();
-    b.tx.send(AppCommand::PairWithTicket { ticket_text: ticket_a }).await.unwrap();
+    a.tx.send(AppCommand::PairWithTicket {
+        ticket_text: ticket_b,
+    })
+    .await
+    .unwrap();
+    b.tx.send(AppCommand::PairWithTicket {
+        ticket_text: ticket_a,
+    })
+    .await
+    .unwrap();
     wait_until("A can send", || {
-        a.hub.read(|s| s.selected.map(|c| s.can_send(c)).unwrap_or(false))
+        a.hub
+            .read(|s| s.selected.map(|c| s.can_send(c)).unwrap_or(false))
     })
     .await;
     wait_until("B paired", || b.hub.read(|s| s.selected.is_some())).await;
@@ -1917,8 +2173,12 @@ async fn a_voice_message_is_encrypted_delivered_and_validated_on_both_ends() {
         sample_rate: SAMPLE_RATE,
         pre_skip: 312,
         samples: (100 * FRAME_SAMPLES) as u64 - 312,
-        waveform: (0..DEFAULT_WAVEFORM as u8).map(|i| i.wrapping_mul(3)).collect(),
-        packets: (0..100u8).map(|i| vec![i.wrapping_add(1); 60 + usize::from(i % 9)]).collect(),
+        waveform: (0..DEFAULT_WAVEFORM as u8)
+            .map(|i| i.wrapping_mul(3))
+            .collect(),
+        packets: (0..100u8)
+            .map(|i| vec![i.wrapping_add(1); 60 + usize::from(i % 9)])
+            .collect(),
     };
     std::fs::create_dir_all(&tmp).unwrap();
     let good = tmp.join("note.svm");
@@ -1936,8 +2196,15 @@ async fn a_voice_message_is_encrypted_delivered_and_validated_on_both_ends() {
         conversation: conv_a,
         path: good.to_string_lossy().into_owned(),
     });
-    wait_until("the voice message reached Bob", || attachments_in(&b, conv_b) >= 1).await;
-    assert_eq!(attachments_in(&b, conv_b), 1, "only the valid recording was delivered");
+    wait_until("the voice message reached Bob", || {
+        attachments_in(&b, conv_b) >= 1
+    })
+    .await;
+    assert_eq!(
+        attachments_in(&b, conv_b),
+        1,
+        "only the valid recording was delivered"
+    );
 
     let reference = b.hub.read(|s| {
         s.timelines[&conv_b]
@@ -1951,12 +2218,331 @@ async fn a_voice_message_is_encrypted_delivered_and_validated_on_both_ends() {
     assert_eq!(reference.media_type, siar_domain::MediaType::AudioOpus);
 
     let peer = b.core.peers().ticket(conv_b).cloned().expect("B knows A");
-    let received = b.core.fetch_voice_message(&peer, &reference).await.expect("fetch + validate");
-    assert_eq!(received, original, "decrypted container is byte-for-byte what A recorded");
+    let received = b
+        .core
+        .fetch_voice_message(&peer, &reference)
+        .await
+        .expect("fetch + validate");
+    assert_eq!(
+        received, original,
+        "decrypted container is byte-for-byte what A recorded"
+    );
     assert_eq!(received.duration_ms(), original.duration_ms());
 
     // A reference pretending to be a voice message but typed as an image is refused up front.
     let mut mislabeled = reference.clone();
     mislabeled.media_type = siar_domain::MediaType::ImagePng;
-    assert!(b.core.fetch_voice_message(&peer, &mislabeled).await.is_err());
+    assert!(b
+        .core
+        .fetch_voice_message(&peer, &mislabeled)
+        .await
+        .is_err());
+}
+
+#[cfg(feature = "calls")]
+mod calls {
+    use super::*;
+    use siar_call_core::AudioRoute;
+    use siar_call_runtime::MediaDevices;
+    use siar_domain::MessageContent;
+    use siar_domain::MessageId;
+    use siar_media_core::{DecodedVideoFrame, RawVideoFrame};
+    use siar_ui_state::CallPhase;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// A microphone that emits a tone every 20 ms and a speaker that counts.
+    struct Tone {
+        next: Option<Instant>,
+        heard: Arc<AtomicUsize>,
+        camera: Option<(u32, u32)>,
+        frames: Option<Box<dyn MediaDevices>>,
+    }
+
+    impl MediaDevices for Tone {
+        fn start_audio(&mut self) {
+            self.next.get_or_insert_with(Instant::now);
+        }
+        fn pull_audio(&mut self) -> Option<Vec<i16>> {
+            let next = self.next.filter(|n| Instant::now() >= *n)?;
+            self.next = Some(next + Duration::from_millis(20));
+            Some(
+                (0..960)
+                    .map(|i| if i % 100 < 50 { 8000 } else { -8000 })
+                    .collect(),
+            )
+        }
+        fn push_audio(&mut self, pcm: &[i16]) {
+            let loud = pcm.iter().filter(|s| s.unsigned_abs() > 1000).count();
+            self.heard.fetch_add(loud, Ordering::Relaxed);
+        }
+        fn set_muted(&mut self, _: bool) {}
+        fn set_route(&mut self, _: AudioRoute) {}
+        fn start_camera(&mut self, width: u32, height: u32, _: u16) {
+            self.camera = Some((width, height));
+        }
+        fn stop_camera(&mut self) {
+            self.camera = None;
+        }
+        fn pull_video(&mut self) -> Option<RawVideoFrame> {
+            let (width, height) = self.camera?;
+            let (w, h) = (width as usize, height as usize);
+            Some(RawVideoFrame {
+                resolution: siar_media_core::capability::Resolution::new(width, height),
+                y_plane: vec![180; w * h],
+                u_plane: vec![128; w / 2 * (h / 2)],
+                v_plane: vec![128; w / 2 * (h / 2)],
+                timestamp_micros: 0,
+            })
+        }
+        // The real publisher, so the window-facing path is what is tested.
+        fn render(&mut self, frame: DecodedVideoFrame) {
+            if let Some(real) = self.frames.as_mut() {
+                real.render(frame);
+            }
+        }
+        fn close(&mut self) {
+            self.next = None;
+        }
+    }
+
+    async fn start_call_node(
+        data_home: &std::path::Path,
+        played: Arc<AtomicUsize>,
+    ) -> (Node, Arc<AtomicUsize>) {
+        unsafe { std::env::set_var("XDG_DATA_HOME", data_home) };
+        let mut boot = crate::bootstrap::bootstrap_messaging()
+            .await
+            .expect("bootstrap");
+        let heard = Arc::new(AtomicUsize::new(0));
+        boot.calls.voice = Arc::new(FakeVoice { played });
+        boot.calls.devices = Box::new(Tone {
+            next: None,
+            heard: heard.clone(),
+            camera: None,
+            frames: Some(crate::calls::desktop_devices(&boot.calls.frames)),
+        });
+        let (tx, rx) = mpsc::channel(64);
+        let hub = Arc::new(StateHub::new(tx.clone()));
+        let core = crate::core::start(boot, hub.clone()).await;
+        tokio::spawn(crate::core::command_loop(core.clone(), rx));
+        wait_until("core ready", || hub.read(|s| s.ready && s.calls.available)).await;
+        (Node { hub, tx, core }, heard)
+    }
+
+    fn phase(n: &Node) -> Option<CallPhase> {
+        n.hub.read(|s| s.calls.live.first().map(|c| c.phase))
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs loopback networking"]
+    async fn a_video_call_publishes_remote_frames_for_the_window() {
+        let tmp = std::env::temp_dir().join(format!("siar-e2e-video-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (a, _) = start_call_node(&tmp.join("a"), Default::default()).await;
+        let (b, _) = start_call_node(&tmp.join("b"), Default::default()).await;
+        save_contact(&a, &b, "B").await;
+        save_contact(&b, &a, "A").await;
+        let account_b = b.hub.read(|s| s.identity.account.unwrap());
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        a.tx.send(AppCommand::StartVideoCall { peer: account_b })
+            .await
+            .unwrap();
+        wait_until("B rings", || phase(&b) == Some(CallPhase::Ringing)).await;
+        let call = b.hub.read(|s| {
+            assert!(s.calls.live[0].video_call);
+            s.calls.live[0].call
+        });
+        b.tx.send(AppCommand::AcceptCall { call }).await.unwrap();
+        let path =
+            std::path::PathBuf::from(b.hub.read(|s| s.calls.remote_frames_path.clone().unwrap()));
+        wait_until("B has a picture", || {
+            siar_ui_model::video_frames::read(&path).is_some_and(|f| f.i420[0] > 150)
+        })
+        .await;
+        a.tx.send(AppCommand::EndCall { call }).await.unwrap();
+        wait_until("picture cleared", || !path.exists()).await;
+        a.core.shutdown_transport().await;
+        b.core.shutdown_transport().await;
+    }
+
+    /// Records half a second of tone through the real encoder; counts playback.
+    struct FakeVoice {
+        played: Arc<AtomicUsize>,
+    }
+
+    impl crate::voice::VoiceIo for FakeVoice {
+        fn play(&self, pcm: Vec<i16>, _: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+            self.played.fetch_add(pcm.len(), Ordering::Relaxed);
+            Ok(())
+        }
+        fn record(
+            &self,
+            stop: &std::sync::atomic::AtomicBool,
+            elapsed: &dyn Fn(u64),
+        ) -> Result<Vec<u8>, String> {
+            use siar_media_audio::voice_message::{message_front_end, VoiceMessageRecorder};
+            let mut r = VoiceMessageRecorder::new(48_000, 1, message_front_end(), 32_000)
+                .map_err(|e| e.to_string())?;
+            let tone: Vec<i16> = (0..24_000)
+                .map(|i| if i % 100 < 50 { 8000 } else { -8000 })
+                .collect();
+            r.push(&tone).map_err(|e| e.to_string())?;
+            elapsed(r.duration_ms());
+            while !stop.load(Ordering::Acquire) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Ok(r.finish(32).map_err(|e| e.to_string())?.to_bytes())
+        }
+    }
+
+    fn voice_reference(n: &Node) -> Option<(MessageId, siar_domain::AttachmentReference)> {
+        n.hub.read(|s| {
+            let conv = s.selected?;
+            s.timelines
+                .get(&conv)?
+                .visible()
+                .find_map(|e| match &e.content {
+                    MessageContent::Attachment(r) if !e.from_me => Some((e.message_id, r.clone())),
+                    _ => None,
+                })
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs loopback networking"]
+    async fn a_voice_message_is_recorded_sent_fetched_and_played() {
+        let tmp = std::env::temp_dir().join(format!("siar-e2e-voice-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let played = Arc::new(AtomicUsize::new(0));
+        let (a, _) = start_call_node(&tmp.join("a"), Arc::new(AtomicUsize::new(0))).await;
+        let (b, _) = start_call_node(&tmp.join("b"), played.clone()).await;
+        let ticket_a = a.hub.read(|s| s.identity.ticket.clone());
+        let ticket_b = b.hub.read(|s| s.identity.ticket.clone());
+        a.tx.send(AppCommand::PairWithTicket {
+            ticket_text: ticket_b,
+        })
+        .await
+        .unwrap();
+        b.tx.send(AppCommand::PairWithTicket {
+            ticket_text: ticket_a,
+        })
+        .await
+        .unwrap();
+        wait_until("paired", || {
+            a.hub.read(|s| s.selected.is_some_and(|c| s.can_send(c)))
+                && b.hub.read(|s| s.selected.is_some())
+        })
+        .await;
+        let conv = a.hub.read(|s| s.selected.unwrap());
+
+        a.tx.send(AppCommand::StartVoiceRecording { conversation: conv })
+            .await
+            .unwrap();
+        wait_until("recording", || {
+            a.hub.read(|s| {
+                s.voice
+                    .recording
+                    .as_ref()
+                    .is_some_and(|r| r.elapsed_millis > 0)
+            })
+        })
+        .await;
+        a.tx.send(AppCommand::FinishVoiceRecording { send: true })
+            .await
+            .unwrap();
+        wait_until("B has it", || voice_reference(&b).is_some()).await;
+        let (message_id, reference) = voice_reference(&b).unwrap();
+        b.tx.send(AppCommand::PlayVoiceMessage {
+            message_id,
+            reference,
+        })
+        .await
+        .unwrap();
+        wait_until("played", || {
+            played.load(Ordering::Relaxed) >= 24_000 && b.hub.read(|s| s.voice.playback.is_none())
+        })
+        .await;
+        assert!(a.hub.read(|s| s.voice.recording.is_none()));
+        a.core.shutdown_transport().await;
+        b.core.shutdown_transport().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs loopback networking"]
+    async fn a_voice_call_rings_connects_carries_audio_and_lands_in_history() {
+        let tmp = std::env::temp_dir().join(format!("siar-e2e-call-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (a, heard_a) = start_call_node(&tmp.join("a"), Default::default()).await;
+        let (b, heard_b) = start_call_node(&tmp.join("b"), Default::default()).await;
+        save_contact(&a, &b, "B").await;
+        save_contact(&b, &a, "A").await;
+        let account_b = b.hub.read(|s| s.identity.account.unwrap());
+        // Let both call directories pick the new contacts up.
+        tokio::time::sleep(Duration::from_millis(600)).await;
+
+        a.tx.send(AppCommand::StartCall { peer: account_b })
+            .await
+            .unwrap();
+        wait_until("B rings", || phase(&b) == Some(CallPhase::Ringing)).await;
+        let (call, name) = b.hub.read(|s| {
+            let c = &s.calls.live[0];
+            (c.call, c.peer_name.clone())
+        });
+        assert_eq!(name, "A");
+        b.tx.send(AppCommand::AcceptCall { call }).await.unwrap();
+        wait_until("both active", || {
+            phase(&a) == Some(CallPhase::Active) && phase(&b) == Some(CallPhase::Active)
+        })
+        .await;
+        wait_until("audio both ways", || {
+            heard_a.load(Ordering::Relaxed) > 48_000 && heard_b.load(Ordering::Relaxed) > 48_000
+        })
+        .await;
+
+        a.tx.send(AppCommand::SetCallMuted { call, muted: true })
+            .await
+            .unwrap();
+        wait_until("mute shows", || {
+            a.hub
+                .read(|s| s.calls.live.first().is_some_and(|c| c.muted))
+        })
+        .await;
+
+        a.tx.send(AppCommand::EndCall { call }).await.unwrap();
+        wait_until("both idle", || phase(&a).is_none() && phase(&b).is_none()).await;
+        for n in [&a, &b] {
+            wait_until("history", || n.hub.read(|s| s.calls.recent.len() == 1)).await;
+            assert!(n.hub.read(|s| !s.calls.recent[0].missed));
+        }
+        a.core.shutdown_transport().await;
+        b.core.shutdown_transport().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn an_emergency_alert_reaches_a_saved_contact() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-sos-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    save_contact(&a, &b, "B").await;
+    save_contact(&b, &a, "A").await;
+    a.tx.send(AppCommand::SendEmergencyAlert {
+        kind: siar_ui_state::EmergencyKind::Sos,
+        note: "on the roof".into(),
+        location: Some((1_000_000, 2_000_000)),
+    })
+    .await
+    .unwrap();
+    wait_until("B received the alert", || {
+        b.hub.read(|s| {
+            s.timelines.values().any(|t| {
+                t.visible().any(|e| {
+                    !e.from_me && text_of(e).contains("SOS") && text_of(e).contains("roof")
+                })
+            })
+        })
+    })
+    .await;
 }

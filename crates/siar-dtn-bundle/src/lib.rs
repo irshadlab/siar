@@ -4,8 +4,7 @@
 //! Architecture" (the sixth of the architecture documents supplied so
 //! far). This workspace used to also have a differently-modeled,
 //! "next.md"-era DTN crate, `siar-dtn` (`MeshBundle`, sync
-//! `BundleStore`) — retired into this crate; see `MIGRATION.md`'s
-//! routing/DTN reconciliation section for the disposition (this
+//! `BundleStore`) — retired into this crate (this
 //! crate's own [`dedup`] module is the one real gap that was ported
 //! over; everything else was superseded by this crate's richer,
 //! async, privacy-improved model).
@@ -40,9 +39,8 @@
 //!   surfaced while exercising the trait for real, not a guess.
 //! - [`dedup`] — bounded seen-bundle deduplication (next.md §31's
 //!   original "mesh forwarding creates storms" reasoning, ported from
-//!   the retired `siar-dtn::dedup::SeenBundles` per `MIGRATION.md`
-//!   step 1 — this crate had no equivalent of its own before this
-//!   pass).
+//!   the retired `siar-dtn::dedup::SeenBundles` — this crate had no
+//!   equivalent of its own before).
 //! - [`spray`] — §23 Spray-and-Wait, a real (binary-spray) allocation
 //!   function — the spec names the strategy but not a concrete
 //!   algorithm, so this is this crate's own reasonable choice, flagged

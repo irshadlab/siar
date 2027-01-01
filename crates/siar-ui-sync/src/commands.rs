@@ -14,6 +14,22 @@ const MAX_NAME: usize = 256;
 const MAX_PATH: usize = 4 * 1024;
 const MAX_KEY_PACKAGE: usize = 64 * 1024;
 
+/// Declaration order of `EmergencyKind`, which is the wire encoding.
+const EMERGENCY_KINDS: [siar_ui_state::EmergencyKind; 9] = {
+    use siar_ui_state::EmergencyKind as K;
+    [
+        K::Sos,
+        K::Safe,
+        K::Medical,
+        K::Trapped,
+        K::Food,
+        K::Water,
+        K::Shelter,
+        K::Evacuate,
+        K::Hazard,
+    ]
+};
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WireCommand {
     SendMessage {
@@ -119,6 +135,47 @@ pub enum WireCommand {
     DeclineGroupInvite {
         conversation: ConversationId,
     },
+    RemoveGroupMember {
+        conversation: ConversationId,
+        member: AccountId,
+    },
+    SendEmergencyAlert {
+        /// Index into `EMERGENCY_KINDS`.
+        kind: u8,
+        note: String,
+        location: Option<(i32, i32)>,
+    },
+    PlayVoiceMessage {
+        message_id: MessageId,
+        reference: AttachmentReference,
+    },
+    StopVoicePlayback,
+    StartVoiceRecording {
+        conversation: ConversationId,
+    },
+    FinishVoiceRecording {
+        send: bool,
+    },
+    StartCall {
+        peer: AccountId,
+    },
+    StartVideoCall {
+        peer: AccountId,
+    },
+    SetCallCamera {
+        call: [u8; 16],
+        on: bool,
+    },
+    AcceptCall {
+        call: [u8; 16],
+    },
+    EndCall {
+        call: [u8; 16],
+    },
+    SetCallMuted {
+        call: [u8; 16],
+        muted: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -156,8 +213,12 @@ impl TryFrom<&AppCommand> for WireCommand {
             A::LinkReject { device } => Self::LinkReject { device: *device },
             A::LinkRevoke { device } => Self::LinkRevoke { device: *device },
             A::LinkGrantApproval { device } => Self::LinkGrantApproval { device: *device },
-            A::LoadMessageInfo { message_id } => Self::LoadMessageInfo { message_id: *message_id },
-            A::CloseMessageInfo { message_id } => Self::CloseMessageInfo { message_id: *message_id },
+            A::LoadMessageInfo { message_id } => Self::LoadMessageInfo {
+                message_id: *message_id,
+            },
+            A::CloseMessageInfo { message_id } => Self::CloseMessageInfo {
+                message_id: *message_id,
+            },
             A::LinkRevokeApproval { device } => Self::LinkRevokeApproval { device: *device },
             A::LinkJoin { ticket_text, code } => Self::LinkJoin {
                 ticket_text: ticket_text.clone(),
@@ -250,6 +311,46 @@ impl TryFrom<&AppCommand> for WireCommand {
             },
             A::DeclineGroupInvite { conversation } => Self::DeclineGroupInvite {
                 conversation: *conversation,
+            },
+            A::RemoveGroupMember {
+                conversation,
+                member,
+            } => Self::RemoveGroupMember {
+                conversation: *conversation,
+                member: *member,
+            },
+            A::SendEmergencyAlert {
+                kind,
+                note,
+                location,
+            } => Self::SendEmergencyAlert {
+                kind: *kind as u8,
+                note: note.clone(),
+                location: *location,
+            },
+            A::PlayVoiceMessage {
+                message_id,
+                reference,
+            } => Self::PlayVoiceMessage {
+                message_id: *message_id,
+                reference: reference.clone(),
+            },
+            A::StopVoicePlayback => Self::StopVoicePlayback,
+            A::StartVoiceRecording { conversation } => Self::StartVoiceRecording {
+                conversation: *conversation,
+            },
+            A::FinishVoiceRecording { send } => Self::FinishVoiceRecording { send: *send },
+            A::StartCall { peer } => Self::StartCall { peer: *peer },
+            A::StartVideoCall { peer } => Self::StartVideoCall { peer: *peer },
+            A::SetCallCamera { call, on } => Self::SetCallCamera {
+                call: *call,
+                on: *on,
+            },
+            A::AcceptCall { call } => Self::AcceptCall { call: *call },
+            A::EndCall { call } => Self::EndCall { call: *call },
+            A::SetCallMuted { call, muted } => Self::SetCallMuted {
+                call: *call,
+                muted: *muted,
             },
             // No catch-all: a new `AppCommand` must get a wire form (or an
             // explicit `Unsupported` arm) before this compiles.
@@ -441,6 +542,43 @@ impl WireCommand {
             Self::DeclineGroupInvite { conversation } => {
                 AppCommand::DeclineGroupInvite { conversation }
             }
+            Self::RemoveGroupMember {
+                conversation,
+                member,
+            } => AppCommand::RemoveGroupMember {
+                conversation,
+                member,
+            },
+            Self::SendEmergencyAlert {
+                kind,
+                note,
+                location,
+            } => AppCommand::SendEmergencyAlert {
+                // An unknown kind from a newer window is still a call for help.
+                kind: *EMERGENCY_KINDS
+                    .get(usize::from(kind))
+                    .unwrap_or(&siar_ui_state::EmergencyKind::Sos),
+                note,
+                location,
+            },
+            Self::PlayVoiceMessage {
+                message_id,
+                reference,
+            } => AppCommand::PlayVoiceMessage {
+                message_id,
+                reference,
+            },
+            Self::StopVoicePlayback => AppCommand::StopVoicePlayback,
+            Self::StartVoiceRecording { conversation } => {
+                AppCommand::StartVoiceRecording { conversation }
+            }
+            Self::FinishVoiceRecording { send } => AppCommand::FinishVoiceRecording { send },
+            Self::StartCall { peer } => AppCommand::StartCall { peer },
+            Self::StartVideoCall { peer } => AppCommand::StartVideoCall { peer },
+            Self::SetCallCamera { call, on } => AppCommand::SetCallCamera { call, on },
+            Self::AcceptCall { call } => AppCommand::AcceptCall { call },
+            Self::EndCall { call } => AppCommand::EndCall { call },
+            Self::SetCallMuted { call, muted } => AppCommand::SetCallMuted { call, muted },
         }
     }
 }

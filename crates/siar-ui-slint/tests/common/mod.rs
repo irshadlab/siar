@@ -265,6 +265,7 @@ pub fn populate(hub: &UiHub) -> Sample {
             conversation_id: team,
             display_label: "Group 3f9a21bc".into(),
             member_count: 3,
+            members: Vec::new(),
             is_admin: true,
             epoch: 2,
         });

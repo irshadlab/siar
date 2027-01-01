@@ -32,6 +32,8 @@ pub struct GroupSummary {
     /// the backend.
     pub display_label: String,
     pub member_count: usize,
+    /// Every member account, for the member list and its remove buttons.
+    pub members: Vec<AccountId>,
     pub is_admin: bool,
     pub epoch: u64,
 }
@@ -160,6 +162,7 @@ mod tests {
             conversation_id: id,
             display_label: "test".to_string(),
             member_count: 1,
+            members: Vec::new(),
             is_admin: true,
             epoch: 0,
         }
@@ -174,6 +177,7 @@ mod tests {
 
         state.upsert(GroupSummary {
             member_count: 3,
+            members: Vec::new(),
             ..summary(id)
         });
         assert_eq!(state.ordered().len(), 1);

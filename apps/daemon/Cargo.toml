@@ -10,6 +10,10 @@ description = "Siar headless daemon: the application core hosted by siar-runtime
 name = "siar-daemon"
 path = "src/main.rs"
 
+[features]
+# Voice calls (Opus + ALSA). Off for headless and musl builds.
+calls = ["siar-app-core/calls"]
+
 [dependencies]
 siar-app-core.workspace = true
 siar-runtime.workspace = true

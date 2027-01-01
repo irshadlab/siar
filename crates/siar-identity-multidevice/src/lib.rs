@@ -782,8 +782,8 @@
 //!
 //! That older system has been fully retired in favor of Part 02's
 //! root-key-signed model implemented in this crate ([`certificate::DeviceCertificate`]),
-//! which is now the sole device-certificate model in the workspace (see
-//! `MIGRATION.md`). The capability from the older model that Part 02's
+//! which is now the sole device-certificate model in the workspace.
+//! The capability from the older model that Part 02's
 //! literal certificate struct omitted — binding a device's transport key
 //! alongside its signing key — is closed additively by
 //! [`transport_key_binding::TransportKeyBinding`].

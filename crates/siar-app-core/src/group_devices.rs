@@ -84,9 +84,15 @@ impl Core {
         if self.link_restart_needed() {
             return;
         }
-        let Some((_, ticket)) = self.sibling_tickets().into_iter().find(|(_, t)| t.endpoint_addr.id == from)
+        let Some((_, ticket)) = self
+            .sibling_tickets()
+            .into_iter()
+            .find(|(_, t)| t.endpoint_addr.id == from)
         else {
-            tracing::warn!(?from, "ignoring a key-package request from a device that is not linked");
+            tracing::warn!(
+                ?from,
+                "ignoring a key-package request from a device that is not linked"
+            );
             return;
         };
         let b64 = self.hub.read(|s| s.identity.key_package.clone());
@@ -96,15 +102,28 @@ impl Core {
         if bytes.is_empty() {
             return;
         }
-        self.send_link(ticket.endpoint_addr, LinkMessage::OwnKeyPackage { key_package: bytes })
-            .await;
+        self.send_link(
+            ticket.endpoint_addr,
+            LinkMessage::OwnKeyPackage { key_package: bytes },
+        )
+        .await;
     }
 
     /// A linked device offered a key package: spend it on the next group it is missing from.
-    pub(crate) async fn handle_own_key_package(&self, from: iroh::EndpointId, key_package: Vec<u8>) {
-        let Some((device, ticket)) = self.sibling_tickets().into_iter().find(|(_, t)| t.endpoint_addr.id == from)
+    pub(crate) async fn handle_own_key_package(
+        &self,
+        from: iroh::EndpointId,
+        key_package: Vec<u8>,
+    ) {
+        let Some((device, ticket)) = self
+            .sibling_tickets()
+            .into_iter()
+            .find(|(_, t)| t.endpoint_addr.id == from)
         else {
-            tracing::warn!(?from, "ignoring a key package from a device that is not linked");
+            tracing::warn!(
+                ?from,
+                "ignoring a key package from a device that is not linked"
+            );
             return;
         };
         // Single-use: never spend the same package twice.
@@ -129,7 +148,10 @@ impl Core {
         // It is addressed through the directory (this account's devices), so register it.
         self.device_directory.register(
             self.local_account,
-            MemberDevice { device_id: device, ticket },
+            MemberDevice {
+                device_id: device,
+                ticket,
+            },
         );
         match self
             .group_service
@@ -153,12 +175,18 @@ impl Core {
     /// If `envelope` is a Welcome for a group **this account** is already in, from one of its own
     /// devices, join it without asking (the person already chose to be in it). Returns whether it
     /// was handled; otherwise the caller shows it as an ordinary invite.
-    pub(crate) async fn try_auto_join_welcome(&self, envelope: &siar_protocol::v1::Envelope) -> bool {
+    pub(crate) async fn try_auto_join_welcome(
+        &self,
+        envelope: &siar_protocol::v1::Envelope,
+    ) -> bool {
         let Some(bundle) = WelcomeBundle::decode(&envelope.payload) else {
             return false;
         };
         if !bundle.state.is_member(self.local_account)
-            || !self.sibling_tickets().iter().any(|(d, _)| *d == envelope.sender)
+            || !self
+                .sibling_tickets()
+                .iter()
+                .any(|(d, _)| *d == envelope.sender)
         {
             return false;
         }
@@ -168,8 +196,10 @@ impl Core {
         {
             Ok(state) => {
                 self.upsert_group_summary(&state);
-                self.hub
-                    .notify(NoticeLevel::Info, "A group from your other device is now on this one too.");
+                self.hub.notify(
+                    NoticeLevel::Info,
+                    "A group from your other device is now on this one too.",
+                );
                 self.offer_fresh_key_package().await;
                 true
             }
@@ -184,7 +214,11 @@ impl Core {
     /// package, and offer it to the linked devices so the next group can follow.
     async fn offer_fresh_key_package(&self) {
         use base64::Engine as _;
-        if self.group_service.publish_key_package(&*self.key_package_directory).is_err() {
+        if self
+            .group_service
+            .publish_key_package(&*self.key_package_directory)
+            .is_err()
+        {
             return;
         }
         let Some(bytes) = self.key_package_directory.take(self.my_device) else {
@@ -195,7 +229,9 @@ impl Core {
         for (_, ticket) in self.sibling_tickets() {
             self.send_link(
                 ticket.endpoint_addr,
-                LinkMessage::OwnKeyPackage { key_package: bytes.clone() },
+                LinkMessage::OwnKeyPackage {
+                    key_package: bytes.clone(),
+                },
             )
             .await;
         }
@@ -211,7 +247,11 @@ impl Core {
             .map(|(c, _)| *c)
             .collect();
         for conversation in groups {
-            if let Err(e) = self.group_service.remove_own_device_mls(conversation, device).await {
+            if let Err(e) = self
+                .group_service
+                .remove_own_device_mls(conversation, device)
+                .await
+            {
                 tracing::warn!(error = %e, "couldn’t remove an unlinked device from a group");
             }
         }
@@ -224,6 +264,10 @@ impl Core {
     /// Groups a linked device has been added to (tests only).
     #[cfg(test)]
     pub(crate) fn groups_added_for(&self, device: DeviceId) -> usize {
-        load(&self.data_dir).done.iter().filter(|(_, d)| *d == device).count()
+        load(&self.data_dir)
+            .done
+            .iter()
+            .filter(|(_, d)| *d == device)
+            .count()
     }
 }

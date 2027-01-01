@@ -40,6 +40,8 @@ pub enum SectionKey {
     Preview(MessageId),
     Timeline(ConversationId),
     MessageInfo(MessageId),
+    Calls,
+    Voice,
 }
 
 impl SectionKey {
@@ -60,6 +62,8 @@ impl SectionKey {
             Self::Diagnostics => (5, 5),
             Self::Devices => (5, 6),
             Self::Link => (5, 7),
+            Self::Calls => (5, 8),
+            Self::Voice => (5, 9),
             Self::Preview(id) => (7, id.as_uuid().as_u128()),
             Self::Timeline(id) => (6, id.as_uuid().as_u128()),
             Self::MessageInfo(id) => (8, id.as_uuid().as_u128()),
@@ -188,6 +192,8 @@ pub enum Section {
     Timeline(TimelineDto),
     /// Appended last: wire indices of the sections above are unchanged.
     MessageInfo(crate::message_info::MessageInfoDto),
+    Calls(crate::calls::CallsDto),
+    Voice(crate::voice::VoiceDto),
 }
 
 /// One section's change. `section: None` means the section is gone.

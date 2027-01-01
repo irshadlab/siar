@@ -1,6 +1,6 @@
 //! Numeric rolling-window link health — ported from the retired
-//! `siar-routing::link_health::LinkHealth` (see `MIGRATION.md`, step
-//! 2). Real gap this crate's own [`crate::engine::health_after_outcome`]
+//! `siar-routing::link_health::LinkHealth`.
+//! Real gap this crate's own [`crate::engine::health_after_outcome`]
 //! never closed: that function only ever turns a [`crate::engine::
 //! RouteOutcome`] event into a qualitative [`crate::types::RouteHealth`]
 //! state (`Healthy`/`Degraded`/`Suspect`/`Unreachable`) — it has never
@@ -26,8 +26,7 @@
 //! Nothing in this workspace calls [`LinkHealth::record_outcome`] with
 //! a real observation yet — that wiring needs an actual send attempt
 //! to time, which is real transport-touching work belonging to
-//! whichever crate owns the connection (`siar-connectivity`, per
-//! `MIGRATION.md` step 5), not this infra-free crate. This type is the
+//! whichever crate owns the connection (`siar-connectivity`), not this infra-free crate. This type is the
 //! computation a future caller needs, built now so that wiring doesn't
 //! also have to invent "how do I turn a pile of send attempts into a
 //! reliability number" from scratch later.

@@ -10,8 +10,7 @@
 //! prints its connection ticket the same way `apps/cli`'s `listen`
 //! does, and constructs the DTN/routing machinery below.
 //!
-//! **Reconciliation note** (see `MIGRATION.md`'s device-certificate
-//! section): this file used to be built against `siar-routing`/
+//! **Note**: this file used to be built against `siar-routing`/
 //! `siar-dtn`, both since retired. Routing is now real
 //! `siar_connectivity::TransportManager` (backed by
 //! `siar_routing_policy`'s `link_health`/`relay_composition`/

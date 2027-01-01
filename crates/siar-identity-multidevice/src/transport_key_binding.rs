@@ -1,8 +1,7 @@
 //! Closes a real, previously-named gap (see
 //! [`crate::device_keys::NewDeviceKeys::transport_public_key_bytes`]'s
 //! history — its doc comment used to say this wasn't attempted) left
-//! by retiring the plan.md-era `siar_crypto::device_cert` model (see
-//! `MIGRATION.md`'s device-certificate reconciliation section): that
+//! by retiring the plan.md-era `siar_crypto::device_cert` model: that
 //! older model's `issue_device_certificate` signed a device's signing
 //! key *and* its X25519 transport key together in one certificate, so
 //! verifying the certificate authenticated both keys as a pair. §8's

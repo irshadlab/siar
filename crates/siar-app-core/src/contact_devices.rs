@@ -255,25 +255,48 @@ mod tests {
         let account = AccountId::new();
         let delegate = DeviceIdentity::generate();
         let d = ApprovalDelegation::issue(
-            &root, account, DeviceId::new(), delegate.verifying_key().to_bytes(), 1, now, now + 10_000,
+            &root,
+            account,
+            DeviceId::new(),
+            delegate.verifying_key().to_bytes(),
+            1,
+            now,
+            now + 10_000,
         );
         let t = ticket_for(7);
         let c = issue_as_delegate(
-            |m| delegate.sign(m).to_bytes(), &d, DeviceId::new(), t.ed25519_verifying, now + 1,
-            DeviceRole::Standard.default_capabilities(), 1,
+            |m| delegate.sign(m).to_bytes(),
+            &d,
+            DeviceId::new(),
+            t.ed25519_verifying,
+            now + 1,
+            DeviceRole::Standard.default_capabilities(),
+            1,
         )
         .unwrap();
         let pk = root.root_public_key().0;
         verify_announcement_chain(None, pk, &c, Some(&d), &t, now + 2).unwrap();
         // Without its delegation a delegate-signed certificate is just a bad root signature.
-        assert_eq!(verify_announcement_chain(None, pk, &c, None, &t, now + 2), Err(AnnounceError::BadCertificate));
+        assert_eq!(
+            verify_announcement_chain(None, pk, &c, None, &t, now + 2),
+            Err(AnnounceError::BadCertificate)
+        );
         // A contact that already pinned a different root refuses.
-        assert_eq!(verify_announcement_chain(Some([1; 32]), pk, &c, Some(&d), &t, now + 2), Err(AnnounceError::RootChanged));
+        assert_eq!(
+            verify_announcement_chain(Some([1; 32]), pk, &c, Some(&d), &t, now + 2),
+            Err(AnnounceError::RootChanged)
+        );
         // The certificate must be for the device the ticket names.
-        assert_eq!(verify_announcement_chain(None, pk, &c, Some(&d), &ticket_for(8), now + 2), Err(AnnounceError::TicketMismatch));
+        assert_eq!(
+            verify_announcement_chain(None, pk, &c, Some(&d), &ticket_for(8), now + 2),
+            Err(AnnounceError::TicketMismatch)
+        );
         // A delegation the account's root did not sign.
         let other = RootIdentityKey::generate();
-        assert_eq!(verify_announcement_chain(None, other.root_public_key().0, &c, Some(&d), &t, now + 2), Err(AnnounceError::BadCertificate));
+        assert_eq!(
+            verify_announcement_chain(None, other.root_public_key().0, &c, Some(&d), &t, now + 2),
+            Err(AnnounceError::BadCertificate)
+        );
     }
 
     #[test]

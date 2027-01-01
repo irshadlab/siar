@@ -48,11 +48,19 @@ pub struct Core {
     /// Part 13: the one place the core asks "may I do this background work now?".
     /// Messages never go through it.
     power: Arc<PowerGate>,
+    #[cfg(feature = "calls")]
+    calls: std::sync::OnceLock<crate::calls::CallService>,
+    #[cfg(feature = "calls")]
+    voice_io: Arc<dyn crate::voice::VoiceIo>,
+    #[cfg(feature = "calls")]
+    voice: crate::voice::VoiceSlots,
     pub(crate) peers: Mutex<PeerRegistry>,
     /// This device's signing public key (half of every safety number).
     pub(crate) local_key: [u8; 32],
     pub(crate) my_device: siar_domain::DeviceId,
+    pub(crate) audit: Option<crate::audit::Audit>,
     read_marks: Mutex<ReadMarks>,
+    group_unread: Mutex<crate::group_unread::GroupUnread>,
     /// Where every peer files its messages TO us (see `history.rs`).
     inbound_conversation: ConversationId,
     verification: Mutex<VerificationStore>,
@@ -146,6 +154,10 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         data_dir,
         identity_created_at_millis,
         restored_groups,
+        #[cfg(feature = "calls")]
+        calls,
+        #[cfg(feature = "calls")]
+        endpoint,
         ..
     } = boot;
     let local_key = my_ticket.ed25519_verifying;
@@ -162,10 +174,20 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         local_account,
         hub: hub.clone(),
         power: power.clone(),
+        #[cfg(feature = "calls")]
+        calls: std::sync::OnceLock::new(),
+        #[cfg(feature = "calls")]
+        voice_io: calls.voice.clone(),
+        #[cfg(feature = "calls")]
+        voice: Default::default(),
         peers: Mutex::new(PeerRegistry::new()),
         local_key,
         my_device: device_id,
+        audit: crate::audit::Audit::open(&data_dir),
         read_marks: Mutex::new(ReadMarks::load(&data_dir.join("read-marks.txt"))),
+        group_unread: Mutex::new(crate::group_unread::GroupUnread::load(
+            &data_dir.join("group-unread.txt"),
+        )),
         inbound_conversation: crate::peers::conversation_for(&my_ticket),
         verification: Mutex::new(VerificationStore::load(
             &data_dir.join("verified-contacts.txt"),
@@ -311,6 +333,19 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         s.network.set_overall(NetworkState::Online);
         s.ready = true;
     });
+    {
+        let saved: Vec<_> = core
+            .group_unread
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries()
+            .collect();
+        hub.update(|s| {
+            for (conversation, count) in saved {
+                s.conversations.set_unread(conversation, count);
+            }
+        });
+    }
 
     // Bring back each saved contact's recent messages (and the chat-list
     // previews) after a restart, without delaying the window.
@@ -358,12 +393,284 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
     tokio::spawn(retry_scheduler(core.service.clone()));
     tokio::spawn(delivery_poller(core.clone()));
     tokio::spawn(incoming_loop(core.clone(), incoming_rx));
+    #[cfg(feature = "calls")]
+    {
+        let service = crate::calls::CallService::start(
+            calls,
+            endpoint,
+            device_id,
+            local_account,
+            hub,
+            Arc::downgrade(&core),
+        );
+        let _ = core.calls.set(service);
+    }
     core
 }
 
 impl Core {
     /// The toolkit-free state the core publishes to (whatever hosts it reads this).
     #[must_use]
+    #[cfg(feature = "calls")]
+    async fn call_command(&self, command: AppCommand) {
+        let Some(calls) = self.calls.get() else {
+            return;
+        };
+        // A call takes the audio devices over.
+        if matches!(
+            command,
+            AppCommand::StartCall { .. }
+                | AppCommand::StartVideoCall { .. }
+                | AppCommand::AcceptCall { .. }
+        ) {
+            self.voice.stop_all();
+        }
+        let result = match command {
+            AppCommand::StartCall { peer } => {
+                calls
+                    .start_call(peer, siar_call_protocol::CallKind::Audio)
+                    .await
+            }
+            AppCommand::StartVideoCall { peer } => {
+                calls
+                    .start_call(peer, siar_call_protocol::CallKind::Video)
+                    .await
+            }
+            AppCommand::SetCallCamera { call, on } => calls.set_camera(call, on).await,
+            AppCommand::AcceptCall { call } => calls.accept(call).await,
+            AppCommand::EndCall { call } => calls.end(call).await,
+            AppCommand::SetCallMuted { call, muted } => calls.set_muted(call, muted).await,
+            _ => Ok(()),
+        };
+        if let Err(why) = result {
+            self.hub.notify(NoticeLevel::Warning, why);
+        }
+    }
+
+    /// Send a text to a direct chat and every device that should have it.
+    pub(crate) async fn send_text_to(
+        &self,
+        conversation: ConversationId,
+        peer: &PeerTicket,
+        text: siar_domain::MessageText,
+    ) -> bool {
+        match self
+            .service
+            .send_text(conversation, peer, text.clone())
+            .await
+        {
+            Ok(message_id) => {
+                // The contact's other devices get their own copy, each with its
+                // own outbox row, filed under a hidden conversation so it never
+                // shows twice in this chat.
+                self.fan_out_text(conversation, message_id, &text).await;
+                // This account's other devices keep a complete chat too.
+                self.sync_sent_to_linked(conversation, message_id, &text)
+                    .await;
+                self.hub.update(|s| {
+                    s.record_outgoing(conversation, message_id, MessageContent::Text(text));
+                });
+                self.advance_read(conversation); // replying means you read it
+                true
+            }
+            Err(e) => {
+                self.fail("Your message couldn’t be sent", e);
+                false
+            }
+        }
+    }
+
+    /// Send bytes as an attachment to the conversation's peer and its devices.
+    async fn send_bytes(
+        &self,
+        conversation: ConversationId,
+        bytes: Vec<u8>,
+        media_type: siar_domain::MediaType,
+    ) {
+        let Some(peer) = self.peers().ticket(conversation).cloned() else {
+            self.hub.notify(
+                NoticeLevel::Warning,
+                "This conversation has no paired peer yet.",
+            );
+            return;
+        };
+        match self
+            .service
+            .send_attachment_detailed(conversation, &peer, bytes.clone(), media_type)
+            .await
+        {
+            Ok((message_id, reference)) => {
+                self.fan_out_attachment(conversation, message_id, bytes, media_type)
+                    .await;
+                self.hub.update(|s| {
+                    s.record_outgoing(
+                        conversation,
+                        message_id,
+                        MessageContent::Attachment(reference),
+                    );
+                });
+                self.advance_read(conversation);
+            }
+            Err(e) => self.fail("Your file couldn’t be sent", e),
+        }
+    }
+
+    #[cfg(feature = "calls")]
+    fn audio_busy(&self) -> bool {
+        let busy = self.hub.read(|s| !s.calls.live.is_empty());
+        if busy {
+            self.hub
+                .notify(NoticeLevel::Warning, "Finish the call first.");
+        }
+        busy
+    }
+
+    #[cfg(feature = "calls")]
+    async fn voice_command(self: &Arc<Self>, command: AppCommand) {
+        use std::sync::atomic::Ordering;
+        match command {
+            AppCommand::PlayVoiceMessage {
+                message_id,
+                reference,
+            } => {
+                if self.audio_busy() {
+                    return;
+                }
+                let peer = self
+                    .hub
+                    .read(|s| s.selected)
+                    .and_then(|c| self.peers().ticket(c).cloned());
+                let Some(peer) = peer else {
+                    self.hub.notify(
+                        NoticeLevel::Warning,
+                        "There’s no paired peer to fetch it from.",
+                    );
+                    return;
+                };
+                let stop = self.voice.begin_playback();
+                self.hub.update(|s| {
+                    s.voice.playback = Some(siar_ui_state::VoicePlayback {
+                        message_id,
+                        playing: false,
+                        duration_millis: 0,
+                        waveform: Vec::new(),
+                    });
+                });
+                let core = self.clone();
+                tokio::spawn(async move {
+                    let result = core.play_voice(message_id, &peer, &reference, &stop).await;
+                    // A newer playback, or Stop, owns the state now.
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    core.hub.update(|s| s.voice.playback = None);
+                    if let Err(why) = result {
+                        core.hub.notify(NoticeLevel::Warning, why);
+                    }
+                });
+            }
+            AppCommand::StopVoicePlayback => {
+                self.voice.stop_playback();
+                self.hub.update(|s| s.voice.playback = None);
+            }
+            AppCommand::StartVoiceRecording { conversation } => {
+                if self.audio_busy() {
+                    return;
+                }
+                let Some((stop, keep)) = self.voice.begin_recording() else {
+                    return;
+                };
+                // Don’t record what the speaker is playing.
+                self.voice.stop_playback();
+                self.hub.update(|s| {
+                    s.voice.playback = None;
+                    s.voice.recording = Some(siar_ui_state::VoiceRecording {
+                        conversation,
+                        elapsed_millis: 0,
+                    });
+                });
+                let core = self.clone();
+                tokio::spawn(async move {
+                    let io = core.voice_io.clone();
+                    let hub = core.hub.clone();
+                    let recorded = tokio::task::spawn_blocking(move || {
+                        io.record(&stop, &|ms| {
+                            hub.update(|s| {
+                                if let Some(r) = s.voice.recording.as_mut() {
+                                    r.elapsed_millis = ms;
+                                }
+                            });
+                        })
+                    })
+                    .await;
+                    core.hub.update(|s| s.voice.recording = None);
+                    // Reaching the length limit ends it without a `Finish`.
+                    let send = keep.load(Ordering::Relaxed);
+                    core.voice.recording_ended();
+                    match recorded {
+                        Ok(Ok(bytes)) if send => {
+                            core.send_bytes(conversation, bytes, siar_domain::MediaType::AudioOpus)
+                                .await;
+                        }
+                        Ok(Ok(_)) => {}
+                        Ok(Err(why)) => core
+                            .hub
+                            .notify(NoticeLevel::Warning, format!("Recording failed: {why}")),
+                        Err(e) => core.fail("Recording failed", e),
+                    }
+                });
+            }
+            AppCommand::FinishVoiceRecording { send } => self.voice.finish_recording(send),
+            _ => {}
+        }
+    }
+
+    #[cfg(feature = "calls")]
+    async fn play_voice(
+        &self,
+        message_id: MessageId,
+        peer: &PeerTicket,
+        reference: &siar_domain::AttachmentReference,
+        stop: &Arc<std::sync::atomic::AtomicBool>,
+    ) -> Result<(), String> {
+        use siar_media_audio::voice_message::VoiceMessageDecode;
+        let message = self.fetch_voice_message(peer, reference).await?;
+        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(());
+        }
+        let duration_millis = message.duration_ms();
+        let waveform = message.waveform.clone();
+        self.hub.update(|s| {
+            s.voice.playback = Some(siar_ui_state::VoicePlayback {
+                message_id,
+                playing: true,
+                duration_millis,
+                waveform,
+            });
+        });
+        let io = self.voice_io.clone();
+        let stop = stop.clone();
+        tokio::task::spawn_blocking(move || {
+            let pcm = message.decode_pcm().map_err(|e| e.to_string())?;
+            io.play(pcm, &stop)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("Couldn’t play it: {e}"))
+    }
+
+    #[cfg(not(feature = "calls"))]
+    async fn voice_command(self: &Arc<Self>, _command: AppCommand) {
+        self.hub
+            .notify(NoticeLevel::Warning, "Audio isn’t included in this build.");
+    }
+
+    #[cfg(not(feature = "calls"))]
+    async fn call_command(&self, _command: AppCommand) {
+        self.hub
+            .notify(NoticeLevel::Warning, "Calls aren’t included in this build.");
+    }
+
     pub fn state(&self) -> Arc<StateHub> {
         self.hub.clone()
     }
@@ -423,6 +730,19 @@ impl Core {
     }
 
     pub async fn shutdown_transport(&self) {
+        // Release the microphone and speaker.
+        #[cfg(feature = "calls")]
+        self.voice.stop_all();
+        // Hang up first, while there is still a transport to say goodbye over.
+        #[cfg(feature = "calls")]
+        if let Some(calls) = self.calls.get() {
+            if tokio::time::timeout(Duration::from_secs(2), calls.shutdown())
+                .await
+                .is_err()
+            {
+                tracing::warn!("call shutdown timed out");
+            }
+        }
         if tokio::time::timeout(Duration::from_secs(5), self.service.shutdown())
             .await
             .is_err()
@@ -586,10 +906,14 @@ impl Core {
         {
             return Err("That voice message is too long.".into());
         }
-        let plaintext = self.service.fetch_attachment(peer, reference).await.map_err(|e| {
-            tracing::warn!(error = %e, "voice message fetch failed");
-            "The sender couldn’t be reached.".to_owned()
-        })?;
+        let plaintext = self
+            .service
+            .fetch_attachment(peer, reference)
+            .await
+            .map_err(|e| {
+                tracing::warn!(error = %e, "voice message fetch failed");
+                "The sender couldn’t be reached.".to_owned()
+            })?;
         crate::attach::validate_voice_message(&plaintext)
     }
 
@@ -631,7 +955,10 @@ impl Core {
             let views: Vec<siar_ui_state::DeviceDeliveryView> = self
                 .delivery_by_device(id)
                 .into_iter()
-                .map(|d| siar_ui_state::DeviceDeliveryView { device: d.device, state: d.state })
+                .map(|d| siar_ui_state::DeviceDeliveryView {
+                    device: d.device,
+                    state: d.state,
+                })
                 .collect();
             self.hub.update(|s| s.message_info.set(id, views));
         }
@@ -640,7 +967,10 @@ impl Core {
     /// Where a sent message stands on each of the contact's devices: the first device, then any
     /// others it has. A message to a contact with one device has exactly one entry.
     #[must_use]
-    pub fn delivery_by_device(&self, message: MessageId) -> Vec<crate::copy_tracking::DeviceDelivery> {
+    pub fn delivery_by_device(
+        &self,
+        message: MessageId,
+    ) -> Vec<crate::copy_tracking::DeviceDelivery> {
         use crate::copy_tracking::DeviceDelivery;
         let state_of = |id| {
             self.messages
@@ -651,7 +981,10 @@ impl Core {
         };
         let mut out = Vec::new();
         if let Some(state) = state_of(message) {
-            out.push(DeviceDelivery { device: None, state });
+            out.push(DeviceDelivery {
+                device: None,
+                state,
+            });
         }
         let copies = self
             .message_copies
@@ -660,7 +993,10 @@ impl Core {
             .copies_of(message);
         for (device, copy) in copies {
             if let Some(state) = state_of(copy) {
-                out.push(DeviceDelivery { device: Some(device), state });
+                out.push(DeviceDelivery {
+                    device: Some(device),
+                    state,
+                });
             }
         }
         out
@@ -960,7 +1296,30 @@ impl Core {
 
     /// The user has seen everything in this chat up to now: persist it, so
     /// the same messages don't come back as unread after a restart.
+    /// Write a group's current badge to disk; other chats are left alone.
+    fn save_group_unread(&self, conversation: ConversationId) {
+        let count = self.hub.read(|s| {
+            s.groups.get(conversation)?;
+            s.conversations
+                .ordered()
+                .iter()
+                .find(|c| c.id == conversation)
+                .map(|c| c.unread_count)
+        });
+        let Some(count) = count else {
+            return;
+        };
+        let mut store = self
+            .group_unread
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Err(e) = store.set(conversation, count) {
+            tracing::warn!(error = %e, "couldn’t save group unread count");
+        }
+    }
+
     fn advance_read(&self, conversation: ConversationId) {
+        self.save_group_unread(conversation);
         let newest = self.hub.read(|s| {
             s.timelines
                 .get(&conversation)
@@ -1051,6 +1410,7 @@ impl Core {
             conversation_id: g.conversation_id,
             display_label: format!("Group {}", g.conversation_id.fmt_short()),
             member_count: g.members().len(),
+            members: g.members().iter().map(|m| m.account).collect(),
             is_admin: g.is_admin(self.local_account),
             epoch: g.epoch.number(),
         });
@@ -1117,7 +1477,10 @@ async fn delivery_poller(core: Arc<Core>) {
                 .message_copies
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            pending.iter().map(|(_, id, _)| tracked.copies_of(*id)).collect()
+            pending
+                .iter()
+                .map(|(_, id, _)| tracked.copies_of(*id))
+                .collect()
         };
         let changed = tokio::task::spawn_blocking(move || {
             pending
@@ -1276,28 +1639,13 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                     );
                     continue;
                 };
-                match core
-                    .service
-                    .send_text(conversation, &peer, text.clone())
-                    .await
-                {
-                    Ok(message_id) => {
-                        // The contact's other devices get their own copy, each
-                        // with its own outbox row (retries, delivery tracking),
-                        // filed under a hidden conversation of its own so it
-                        // never shows twice in this chat.
-                        core.fan_out_text(conversation, message_id, &text).await;
-                        // This account's other devices keep a complete chat too.
-                        core.sync_sent_to_linked(conversation, message_id, &text)
-                            .await;
-                        core.hub.update(|s| {
-                            s.record_outgoing(conversation, message_id, MessageContent::Text(text));
-                        });
-                        core.advance_read(conversation); // replying means you read it
-                    }
-                    Err(e) => core.fail("Your message couldn’t be sent", e),
-                }
+                core.send_text_to(conversation, &peer, text).await;
             }
+            AppCommand::SendEmergencyAlert {
+                kind,
+                note,
+                location,
+            } => core.send_emergency(kind, note, location).await,
             AppCommand::LinkOpenOffer => {
                 if let Err(why) = core.link_open_offer() {
                     core.hub.notify(NoticeLevel::Warning, why);
@@ -1331,6 +1679,38 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                     .remove(&message_id);
                 core.hub.update(|s| s.message_info.forget(message_id));
             }
+            command @ (AppCommand::PlayVoiceMessage { .. }
+            | AppCommand::StopVoicePlayback
+            | AppCommand::StartVoiceRecording { .. }
+            | AppCommand::FinishVoiceRecording { .. }) => core.voice_command(command).await,
+            command @ (AppCommand::StartCall { .. }
+            | AppCommand::StartVideoCall { .. }
+            | AppCommand::SetCallCamera { .. }
+            | AppCommand::AcceptCall { .. }
+            | AppCommand::EndCall { .. }
+            | AppCommand::SetCallMuted { .. }) => core.call_command(command).await,
+            AppCommand::RemoveGroupMember {
+                conversation,
+                member,
+            } => match core
+                .group_service
+                .remove_account_mls(conversation, member)
+                .await
+            {
+                Ok(_) => {
+                    if let Ok(Some(state)) = core.group_service.group_state(conversation) {
+                        core.upsert_group_summary(&state);
+                    }
+                    core.hub.notify(NoticeLevel::Success, "Member removed.");
+                }
+                Err(e) => {
+                    // Some devices may already be out: show the real roster.
+                    if let Ok(Some(state)) = core.group_service.group_state(conversation) {
+                        core.upsert_group_summary(&state);
+                    }
+                    core.fail("That member couldn’t be removed", e);
+                }
+            },
             AppCommand::LinkGrantApproval { device } => {
                 if let Err(why) = core.link_grant_approval(device).await {
                     core.hub.notify(NoticeLevel::Warning, why);
@@ -1354,34 +1734,11 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                 }
             }
             AppCommand::SendAttachment { conversation, path } => {
-                let Some(peer) = core.peers().ticket(conversation).cloned() else {
-                    core.hub.notify(
-                        NoticeLevel::Warning,
-                        "This conversation has no paired peer yet.",
-                    );
-                    continue;
-                };
                 match crate::attach::read_for_sending(&path).await {
                     Err(why) => core.hub.notify(NoticeLevel::Warning, &why),
-                    Ok((bytes, media_type)) => match core
-                        .service
-                        .send_attachment_detailed(conversation, &peer, bytes.clone(), media_type)
-                        .await
-                    {
-                        Ok((message_id, reference)) => {
-                            core.fan_out_attachment(conversation, message_id, bytes, media_type)
-                                .await;
-                            core.hub.update(|s| {
-                                s.record_outgoing(
-                                    conversation,
-                                    message_id,
-                                    MessageContent::Attachment(reference),
-                                );
-                            });
-                            core.advance_read(conversation);
-                        }
-                        Err(e) => core.fail("Your file couldn’t be sent", e),
-                    },
+                    Ok((bytes, media_type)) => {
+                        core.send_bytes(conversation, bytes, media_type).await;
+                    }
                 }
             }
             AppCommand::SendViaRelay {
@@ -1882,14 +2239,17 @@ async fn incoming_loop(
                     .group_service
                     .handle_incoming_mls(envelope.conversation_id, &envelope)
                 {
-                    Ok(Some(content)) => core.hub.update(|s| {
-                        s.record_incoming(
-                            envelope.conversation_id,
-                            envelope.message_id,
-                            envelope.sequence,
-                            content,
-                        );
-                    }),
+                    Ok(Some(content)) => {
+                        core.hub.update(|s| {
+                            s.record_incoming(
+                                envelope.conversation_id,
+                                envelope.message_id,
+                                envelope.sequence,
+                                content,
+                            );
+                        });
+                        core.save_group_unread(envelope.conversation_id);
+                    }
                     Ok(None) => {
                         // A commit may have changed the roster (someone was
                         // added): show the new member count and epoch.

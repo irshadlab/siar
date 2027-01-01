@@ -5,7 +5,7 @@
 //! piece Phase 7 found missing) also needed it: `siar-protocol` sits
 //! below `siar-dtn` in next.md §4's layer diagram, so `siar-protocol`
 //! depending on `siar-dtn` for this would be a backwards dependency.
-//! With the retirement of `siar-dtn` and `siar-routing` (see `MIGRATION.md`),
+//! With the retirement of `siar-dtn` and `siar-routing`,
 //! all consumers across the workspace import `MessagePriority` directly from
 //! `siar_domain`.
 //!

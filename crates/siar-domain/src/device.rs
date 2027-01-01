@@ -5,9 +5,8 @@
 //! `DeviceRegistry` — plan.md §38-40, §130) alongside
 //! `siar_crypto::device_cert`. Both have been retired in favor of
 //! `siar-identity-multidevice`'s root-key-signed
-//! `certificate::DeviceCertificate` + `directory::DeviceDirectory` —
-//! see `MIGRATION.md`'s device-certificate reconciliation section for
-//! the full disposition. [`SyncCursor`] is unrelated to that model
+//! `certificate::DeviceCertificate` + `directory::DeviceDirectory`.
+//! [`SyncCursor`] is unrelated to that model
 //! (it's about message-sync progress, not device trust) and stays.
 
 use crate::DeviceId;

@@ -106,23 +106,49 @@ mod tests {
         let root = RootIdentityKey::generate();
         let account = AccountId::new();
         let key = DeviceIdentity::generate();
-        let d = ApprovalDelegation::issue(&root, account, DeviceId::new(), key.verifying_key().to_bytes(), 1, T0, T0 + 1000);
+        let d = ApprovalDelegation::issue(
+            &root,
+            account,
+            DeviceId::new(),
+            key.verifying_key().to_bytes(),
+            1,
+            T0,
+            T0 + 1000,
+        );
         let caps = DeviceRole::Standard.default_capabilities();
 
-        let direct = DeviceCertificate::issue(&root, account, DeviceId::new(), [1; 32], T0, None, caps, 1);
+        let direct =
+            DeviceCertificate::issue(&root, account, DeviceId::new(), [1; 32], T0, None, caps, 1);
         let bytes = encode_chain(&direct, None).unwrap();
         let (c, none) = decode_chain(&bytes).unwrap();
         assert!(none.is_none() && chain_is_valid(root.root_public_key().0, &c, None, &[]));
 
-        let via = issue_as_delegate(|m| key.sign(m).to_bytes(), &d, DeviceId::new(), [2; 32], T0 + 1, caps, 1).unwrap();
+        let via = issue_as_delegate(
+            |m| key.sign(m).to_bytes(),
+            &d,
+            DeviceId::new(),
+            [2; 32],
+            T0 + 1,
+            caps,
+            1,
+        )
+        .unwrap();
         let bytes = encode_chain(&via, Some(&d)).unwrap();
         let (c, dd) = decode_chain(&bytes).unwrap();
         let dd = dd.expect("delegation travels with the certificate");
         let pk = root.root_public_key().0;
         assert!(chain_is_valid(pk, &c, Some(&dd), &[]));
         assert!(!chain_is_valid(pk, &c, Some(&dd), &[1]), "revoked");
-        assert!(!chain_is_valid(pk, &c, None, &[]), "a delegate-signed certificate is not root-signed");
-        assert!(!chain_is_valid(RootIdentityKey::generate().root_public_key().0, &c, Some(&dd), &[]));
+        assert!(
+            !chain_is_valid(pk, &c, None, &[]),
+            "a delegate-signed certificate is not root-signed"
+        );
+        assert!(!chain_is_valid(
+            RootIdentityKey::generate().root_public_key().0,
+            &c,
+            Some(&dd),
+            &[]
+        ));
     }
 
     #[test]
@@ -131,23 +157,52 @@ mod tests {
         let root = RootIdentityKey::generate();
         let account = AccountId::new();
         let approver = DeviceIdentity::generate();
-        let d = ApprovalDelegation::issue(&root, account, DeviceId::new(), approver.verifying_key().to_bytes(), 1, T0, T0 + 1000);
+        let d = ApprovalDelegation::issue(
+            &root,
+            account,
+            DeviceId::new(),
+            approver.verifying_key().to_bytes(),
+            1,
+            T0,
+            T0 + 1000,
+        );
         let (me, my_key) = (DeviceId::new(), [6u8; 32]);
         let caps = DeviceRole::Standard.default_capabilities();
-        let cert = issue_as_delegate(|m| approver.sign(m).to_bytes(), &d, me, my_key, T0 + 1, caps, 1).unwrap();
+        let cert = issue_as_delegate(
+            |m| approver.sign(m).to_bytes(),
+            &d,
+            me,
+            my_key,
+            T0 + 1,
+            caps,
+            1,
+        )
+        .unwrap();
         let pk = root.root_public_key();
         accept_certificate_chain(&pk, &cert, Some(&d), me, &my_key, T0 + 2).unwrap();
         // No chain, a chain under another root, a certificate for another device: all refused.
         assert!(accept_certificate_chain(&pk, &cert, None, me, &my_key, T0 + 2).is_err());
         let other = RootIdentityKey::generate().root_public_key();
         assert!(accept_certificate_chain(&other, &cert, Some(&d), me, &my_key, T0 + 2).is_err());
-        assert!(accept_certificate_chain(&pk, &cert, Some(&d), DeviceId::new(), &my_key, T0 + 2).is_err());
+        assert!(
+            accept_certificate_chain(&pk, &cert, Some(&d), DeviceId::new(), &my_key, T0 + 2)
+                .is_err()
+        );
     }
 
     #[test]
     fn garbage_and_trailing_junk_are_not_a_chain() {
         let root = RootIdentityKey::generate();
-        let cert = DeviceCertificate::issue(&root, AccountId::new(), DeviceId::new(), [1; 32], T0, None, DeviceCapabilitySet::SEND_MESSAGE, 1);
+        let cert = DeviceCertificate::issue(
+            &root,
+            AccountId::new(),
+            DeviceId::new(),
+            [1; 32],
+            T0,
+            None,
+            DeviceCapabilitySet::SEND_MESSAGE,
+            1,
+        );
         let mut bytes = encode_chain(&cert, None).unwrap();
         assert!(decode_chain(&[1, 2, 3]).is_none());
         bytes.extend([9, 9, 9]); // remainder that is not a delegation

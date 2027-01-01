@@ -139,13 +139,13 @@ Full completed detail lives in [`ui-ux-02-desktop-dioxus-app-shell-navigation-wi
 ### Open Gaps
 
 - **Unimplemented UI Tabs**:
-  - Realtime Calls (`ui-ux-07`): Stub tab pending backend audio/video pipeline.
+  - Realtime Calls (`ui-ux-07`): voice backend wired behind the `calls` feature (`StartCall`/`AcceptCall`/`EndCall`/`SetCallMuted`, `Slices::calls`); screen not drawn. Saved contacts only (not the signed device directory). Voice messages: `PlayVoiceMessage`/`StopVoicePlayback`/`StartVoiceRecording`/`FinishVoiceRecording`, `Slices::voice` (direct chats; same `calls` feature). Video has no frame path to the window yet. Not run on real audio hardware.
   - File Media Gallery (`ui-ux-10`): Dedicated gallery browser (currently inline chat previews only).
   - Global Search (`ui-ux-11`): Search interface pending Part 32 indexing engine.
 - **MLS Group Chat Limitations**:
   - No message history reload after restart (MLS forward secrecy deletes past decryption keys; requires encrypted plaintext-at-rest store).
-  - Group unread counts are not persisted across restarts (in-session only).
-  - Member removal UI action is not wired.
+  - ~~Group unread counts lost on restart~~ — saved to `group-unread.txt`. Group message history itself is still not restored, so a badge can outlive the messages it counts.
+  - ~~Member removal action~~ — wired (`AppCommand::RemoveGroupMember`, `GroupSummary::members`); the button itself is still to be drawn.
 - **Window ⇄ Daemon Controls**:
   - ~~No in-app "Restart Now" button~~ — added (banner + Devices card; `siar-ui-sync::restart_daemon`). Verified headlessly; the live shutdown→respawn path still needs a manual run, and Windows/macOS are untested.
   - Network "Online" indicator reflects local transport endpoint binding, not probed internet/relay reachability.
@@ -261,3 +261,22 @@ Built and tested (each with mutation-checked security rules):
 - **Part 16 §67–§71, §159–§160 — admin plane: already built, in `siar-admin`.** (An earlier revision of this section wrongly listed it as new work: I had matched on type names and missed the crate. A duplicate in `siar-runtime`/`siar-transport` was built and then removed.) `siar-admin` has its own Iroh endpoint and key on `comm-admin/1`, an operator allow-list enforced by the QUIC handshake before anything is parsed, the four ordered roles, a closed operation list with no shell or plaintext access, a per-operator token bucket, connection and frame caps, audit, daemon CLI integration and end-to-end tests.
 
 Not built: the pagination cursors have no consumer yet (`siar-admin`'s audit operation returns a bounded tail, and the UI's `SecurityEventCursor`/`SyncCursor` are plain unauthenticated ids for local use; moving either to `QueryCursor` would be a protocol change and is not done); embedded packaging, A/B partitions and secure boot (§99–§108, §123), the gateway state machine (§50) and BLE/Wi-Fi roles; `siar-embedded`'s schema window (`min_schema`/`max_schema`) is not yet connected to `siar-crash-recovery::compat_boundaries`, which already models schema read-ahead rules. Part 16's supervisor, readiness, dedup and admin sections were already present.
+
+## UI hooks added by the wiring pass (2027-01)
+
+Calls, video and voice need the daemon built with `--features calls`.
+
+| Feature | Commands (`AppCommand`) | State |
+|---|---|---|
+| Voice/video calls | `StartCall`, `StartVideoCall`, `AcceptCall`, `EndCall`, `SetCallMuted`, `SetCallCamera` | `Slices::calls` |
+| Remote video | — | `calls.remote_frames_path`, read with `siar_ui_model::video_frames::read` |
+| Voice messages | `PlayVoiceMessage`, `StopVoicePlayback`, `StartVoiceRecording`, `FinishVoiceRecording` | `Slices::voice` |
+| Emergency alert | `SendEmergencyAlert` | notices |
+| Group member removal | `RemoveGroupMember` | `GroupSummary::members` |
+
+Limits: video is AV1 software only, 640x360/15 fps at most, no local self-view, one copy
+per frame. Calls and alerts reach saved contacts only. An alert arrives as a labelled text.
+
+Not wired: DTN bundle exchange (no wire protocol), BLE / Wi-Fi Aware / Bluetooth Classic
+(need the Android side), remote event ingestion (no event sync protocol),
+`siar-startup-recovery`, `siar-event-notify` (no subscriber yet).

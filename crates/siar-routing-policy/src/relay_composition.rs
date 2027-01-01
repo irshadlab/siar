@@ -1,6 +1,6 @@
 //! Bounded, one-hop relay composition — ported from the retired
-//! `siar-routing::path::{compose_via_relay, RelayAdvertisement}` (see
-//! `MIGRATION.md`, step 3). Real gap this crate never had an
+//! `siar-routing::path::{compose_via_relay, RelayAdvertisement}`.
+//! Real gap this crate never had an
 //! equivalent for at all: [`crate::types::TransportKind::MeshRelay`]
 //! has existed as a variant since round 1, but nothing in this crate
 //! has ever constructed a [`crate::candidate::PathCandidate`] carrying
@@ -40,7 +40,7 @@
 //! input unless the caller deliberately re-feeds it one.
 //!
 //! No real caller exists yet — this is the computation a future
-//! caller (`siar-connectivity`, per `MIGRATION.md` step 5, once it has
+//! caller (`siar-connectivity`, once it has
 //! a real routing-advertisement exchange to produce
 //! [`RelayAdvertisement`]s from) needs, built now so that wiring
 //! doesn't also have to invent this shape from scratch later.

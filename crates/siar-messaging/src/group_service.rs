@@ -87,6 +87,8 @@ pub enum GroupServiceError {
     Crypto(#[from] siar_crypto::CryptoError),
     #[error("no local group state for this conversation")]
     UnknownGroup,
+    #[error("use leave, not remove, for your own account")]
+    CannotRemoveSelf,
     /// Enforced now (was previously flagged as not wired up) in
     /// `add_member`/`remove_member`/`add_member_mls`/
     /// `remove_member_mls` — `GroupState::is_admin` is the check.
@@ -136,7 +138,7 @@ pub struct MemberDevice {
 /// this with a device registry (`siar_identity_multidevice::
 /// directory::DeviceDirectory` — a different, concrete type of the
 /// same name, this workspace's real one since `siar_domain`'s former
-/// `DeviceRegistry` was retired, see `MIGRATION.md`) plus a
+/// `DeviceRegistry` was retired) plus a
 /// contact/ticket store; tests can supply a closure-backed stub.
 pub trait DeviceDirectory: Send + Sync {
     fn devices_for(&self, account: AccountId) -> Vec<MemberDevice>;
@@ -997,8 +999,14 @@ impl GroupService {
         device: DeviceId,
         key_package_bytes: &[u8],
     ) -> Result<(), GroupServiceError> {
-        self.add_device_mls(conversation, self.local_account, device, key_package_bytes, true)
-            .await
+        self.add_device_mls(
+            conversation,
+            self.local_account,
+            device,
+            key_package_bytes,
+            true,
+        )
+        .await
     }
 
     async fn add_device_mls(
@@ -1329,6 +1337,36 @@ impl GroupService {
         }
 
         Ok(())
+    }
+
+    /// Remove a whole account from an MLS group: one commit per device of
+    /// theirs that holds a leaf. Removing only one device would leave the
+    /// account's other devices able to read everything that follows.
+    /// Returns the number of devices removed.
+    pub async fn remove_account_mls(
+        &self,
+        conversation: ConversationId,
+        member: AccountId,
+    ) -> Result<usize, GroupServiceError> {
+        if member == self.local_account {
+            return Err(GroupServiceError::CannotRemoveSelf);
+        }
+        let mut removed = 0;
+        for device in self.directory.devices_for(member) {
+            match self
+                .remove_member_mls(conversation, member, device.device_id)
+                .await
+            {
+                Ok(()) => removed += 1,
+                // Known to the directory but never added to this group.
+                Err(GroupServiceError::Mls(siar_crypto_mls::MlsGroupError::UnknownMember)) => {}
+                Err(e) => return Err(e),
+            }
+        }
+        if removed == 0 {
+            return Err(siar_crypto_mls::MlsGroupError::UnknownMember.into());
+        }
+        Ok(removed)
     }
 
     /// The MLS-path counterpart to `send_text` — same persist-then-send

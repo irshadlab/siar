@@ -191,9 +191,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
 
 /// Real evidence-based link classification — moved here from the
-/// retired `siar_routing::path::classify_endpoint_addr` (see
-/// `MIGRATION.md`'s device-certificate/reconciliation notes for why
-/// `siar-routing` no longer exists). Same private/public-IP heuristic,
+/// retired `siar_routing::path::classify_endpoint_addr`. Same private/public-IP heuristic,
 /// same documented limitation (an advertised LAN IP actually reached
 /// over relay still classifies as `LocalLan`), just returning
 /// `siar_domain::TransportLink` directly rather than

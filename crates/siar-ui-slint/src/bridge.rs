@@ -7,12 +7,15 @@ use std::str::FromStr;
 
 use base64::Engine;
 use siar_domain::{AccountId, ConversationId, DeviceId, MediaType, MessageId};
-use siar_ui_state::{AddMemberInput, AppCommand, AttachmentPreview, SecurityEventId};
+use siar_ui_state::{
+    AddMemberInput, AppCommand, AttachmentPreview, EmergencyKind, SecurityEventId,
+};
 use slint::ComponentHandle;
 
 use crate::hub::UiHub;
 use crate::settings::{DensityChoice, ThemeChoice, UiSettings};
 use crate::slices::{EventView, NoticeLevel};
+use crate::text;
 use crate::ui::{AppState, Density, MainWindow, Page, Theme, ThemeMode};
 
 fn parse_id<T: FromStr>(s: &str) -> Option<T> {
@@ -49,6 +52,40 @@ pub(crate) fn apply_settings(window: &MainWindow, s: UiSettings) {
         DensityChoice::Compact => Density::Compact,
     });
     theme.set_ui_scale(UiSettings::clamp_scale(s.scale));
+}
+
+/// Order matches the buttons in `emergency.slint`. Anything else is an SOS.
+fn emergency_kind(index: i32) -> EmergencyKind {
+    use EmergencyKind as K;
+    match index {
+        1 => K::Safe,
+        2 => K::Medical,
+        3 => K::Trapped,
+        4 => K::Food,
+        5 => K::Water,
+        6 => K::Shelter,
+        7 => K::Evacuate,
+        8 => K::Hazard,
+        _ => K::Sos,
+    }
+}
+
+/// Decimal degrees to millionths. Both blank means "don't share".
+fn parse_location(latitude: &str, longitude: &str) -> Result<Option<(i32, i32)>, &'static str> {
+    let (latitude, longitude) = (latitude.trim(), longitude.trim());
+    if latitude.is_empty() && longitude.is_empty() {
+        return Ok(None);
+    }
+    let degrees = |s: &str, limit: f64| {
+        s.parse::<f64>()
+            .ok()
+            .filter(|v| v.abs() <= limit)
+            .map(|v| (v * 1e6).round() as i32)
+    };
+    match (degrees(latitude, 90.0), degrees(longitude, 180.0)) {
+        (Some(a), Some(b)) => Ok(Some((a, b))),
+        _ => Err("Enter both latitude and longitude as numbers, or leave both blank."),
+    }
 }
 
 fn clean_base64(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
@@ -139,6 +176,28 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
         let hub = hub.clone();
         app.on_filter_conversations(move |text| {
             hub.update(|s| s.conversation_filter = text.to_string());
+            // The same box searches message text, once there is enough to go on.
+            let long_enough = text.trim().chars().count() >= 2;
+            if long_enough || hub.read(|s| !s.search.query.is_empty()) {
+                hub.dispatch(AppCommand::SearchMessages {
+                    query: if long_enough {
+                        text.to_string()
+                    } else {
+                        String::new()
+                    },
+                });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        let weak = weak.clone();
+        app.on_toggle_media(move || {
+            if let Some(w) = weak.upgrade() {
+                let app = w.global::<AppState>();
+                app.set_media_only(!app.get_media_only());
+                hub.update(|_| {});
+            }
         });
     }
     {
@@ -167,6 +226,152 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
                     reference,
                 });
             }
+        });
+    }
+
+    // ---- calls ----------------------------------------------------------------
+    {
+        let hub = hub.clone();
+        app.on_start_call(move |account, video| {
+            let Some(peer) = parse_id::<AccountId>(&account) else {
+                return;
+            };
+            hub.dispatch(if video {
+                AppCommand::StartVideoCall { peer }
+            } else {
+                AppCommand::StartCall { peer }
+            });
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_accept_call(move |id| {
+            if let Some(call) = text::parse_call_key(&id) {
+                hub.dispatch(AppCommand::AcceptCall { call });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_end_call(move |id| {
+            if let Some(call) = text::parse_call_key(&id) {
+                hub.dispatch(AppCommand::EndCall { call });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_mute_call(move |id, muted| {
+            if let Some(call) = text::parse_call_key(&id) {
+                hub.dispatch(AppCommand::SetCallMuted { call, muted });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_camera_call(move |id, on| {
+            if let Some(call) = text::parse_call_key(&id) {
+                hub.dispatch(AppCommand::SetCallCamera { call, on });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        let weak = weak.clone();
+        app.on_tick_call(move || {
+            let Some(w) = weak.upgrade() else {
+                return;
+            };
+            let app = w.global::<AppState>();
+            hub.read(|s| {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_millis() as u64);
+                if let Some(c) = s
+                    .calls
+                    .live
+                    .iter()
+                    .find(|c| text::call_key(&c.call) == app.get_call_id().as_str())
+                {
+                    app.set_call_status(text::call_status(c, now).into());
+                    if c.remote_camera_on || c.camera_on {
+                        crate::projection::show_video_frames(s, &app);
+                    }
+                }
+            });
+        });
+    }
+
+    // ---- voice messages -------------------------------------------------------
+    {
+        let hub = hub.clone();
+        app.on_play_voice(move |id| {
+            let Some(message_id) = parse_id::<MessageId>(&id) else {
+                return;
+            };
+            if let Some(reference) = hub.read(|s| s.find_attachment(message_id)) {
+                hub.dispatch(AppCommand::PlayVoiceMessage {
+                    message_id,
+                    reference,
+                });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_stop_voice(move || {
+            hub.dispatch(AppCommand::StopVoicePlayback);
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_start_recording(move || {
+            if let Some(conversation) = hub.read(|s| s.selected) {
+                hub.dispatch(AppCommand::StartVoiceRecording { conversation });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_finish_recording(move |send| {
+            hub.dispatch(AppCommand::FinishVoiceRecording { send });
+        });
+    }
+
+    // ---- group members & emergency ---------------------------------------------
+    {
+        let hub = hub.clone();
+        app.on_remove_member(move |group, account| {
+            if let (Some(conversation), Some(member)) = (
+                parse_id::<ConversationId>(&group),
+                parse_id::<AccountId>(&account),
+            ) {
+                hub.dispatch(AppCommand::RemoveGroupMember {
+                    conversation,
+                    member,
+                });
+            }
+        });
+    }
+    {
+        let hub = hub.clone();
+        app.on_send_emergency(move |kind, note, latitude, longitude| {
+            let location = match parse_location(&latitude, &longitude) {
+                Ok(l) => l,
+                Err(why) => {
+                    hub.notify(NoticeLevel::Warning, why);
+                    return false;
+                }
+            };
+            if note.len() > 280 {
+                hub.notify(NoticeLevel::Warning, "The note is too long.");
+                return false;
+            }
+            hub.dispatch(AppCommand::SendEmergencyAlert {
+                kind: emergency_kind(kind),
+                note: note.to_string(),
+                location,
+            })
         });
     }
 
@@ -424,6 +629,33 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
         });
     }
 
+    {
+        let hub = hub.clone();
+        app.on_run_backup(move |restore, folder| {
+            use slint::ComponentHandle;
+            let Some(window) = hub.0.window.upgrade() else {
+                return;
+            };
+            let state = window.global::<AppState>();
+            if state.get_backup_busy() {
+                return;
+            }
+            state.set_backup_busy(true);
+            let weak = hub.0.window.clone();
+            (hub.0.backup)(
+                restore,
+                folder.to_string(),
+                Box::new(move |result| {
+                    let _ = weak.upgrade_in_event_loop(move |w| {
+                        let state = w.global::<AppState>();
+                        state.set_backup_busy(false);
+                        state.set_backup_status(result.unwrap_or_else(|e| e).into());
+                    });
+                }),
+            );
+        });
+    }
+
     // ---- linking another device --------------------------------------------------------
     {
         let hub = hub.clone();
@@ -554,6 +786,18 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn location_is_optional_but_never_half_given() {
+        assert_eq!(parse_location(" ", ""), Ok(None));
+        assert_eq!(
+            parse_location("26.35", "-92.5"),
+            Ok(Some((26_350_000, -92_500_000)))
+        );
+        assert!(parse_location("26.35", "").is_err());
+        assert!(parse_location("91", "0").is_err());
+        assert!(parse_location("nan", "0").is_err());
+    }
 
     #[test]
     fn base64_tolerates_pasted_whitespace() {

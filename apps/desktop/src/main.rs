@@ -131,6 +131,25 @@ fn run_app(socket: std::path::PathBuf) -> Result<()> {
         })
     };
 
+    let backup: siar_ui_slint::BackupHandler = {
+        let (handle, socket) = (runtime.handle().clone(), socket.clone());
+        Arc::new(move |restore, folder, done| {
+            let socket = socket.clone();
+            handle.spawn(async move {
+                let result = if restore {
+                    let start_socket = socket.clone();
+                    siar_ui_sync::restore_backup(&socket, &folder, move || async move {
+                        reach_daemon(&start_socket).await
+                    })
+                    .await
+                } else {
+                    siar_ui_sync::create_backup(&socket, &folder).await
+                };
+                done(result);
+            });
+        })
+    };
+
     // Created before the daemon is reached: commands issued during start-up
     // queue here instead of being lost.
     let (command_tx, command_rx) = mpsc::channel::<AppCommand>(64);
@@ -140,6 +159,7 @@ fn run_app(socket: std::path::PathBuf) -> Result<()> {
             validate_ticket,
             on_settings_changed,
             restart_service,
+            backup,
         },
         command_tx,
     )

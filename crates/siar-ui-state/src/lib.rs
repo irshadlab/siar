@@ -36,12 +36,14 @@ mod recovery;
 mod recovery_advanced;
 mod revocation_honesty;
 mod revocation_lifecycle;
+mod search_state;
 mod security_center;
 mod security_event;
 mod security_status_banner;
 mod timeline;
 mod ui_effects;
 mod voice_state;
+pub use search_state::{SearchHit, SearchState};
 
 pub use accessibility::{
     device_row_accessibility_label, security_event_severity_icon_name, security_health_icon_name,

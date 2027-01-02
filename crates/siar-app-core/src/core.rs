@@ -60,6 +60,7 @@ pub struct Core {
     pub(crate) my_device: siar_domain::DeviceId,
     pub(crate) audit: Option<crate::audit::Audit>,
     read_marks: Mutex<ReadMarks>,
+    group_history: crate::group_history::GroupHistory,
     pub(crate) search_generation: std::sync::atomic::AtomicU64,
     group_unread: Mutex<crate::group_unread::GroupUnread>,
     /// Where every peer files its messages TO us (see `history.rs`).
@@ -155,6 +156,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         data_dir,
         identity_created_at_millis,
         restored_groups,
+        group_history,
         #[cfg(feature = "calls")]
         calls,
         #[cfg(feature = "calls")]
@@ -186,6 +188,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         my_device: device_id,
         audit: crate::audit::Audit::open(&data_dir),
         search_generation: Default::default(),
+        group_history,
         read_marks: Mutex::new(ReadMarks::load(&data_dir.join("read-marks.txt"))),
         group_unread: Mutex::new(crate::group_unread::GroupUnread::load(
             &data_dir.join("group-unread.txt"),
@@ -335,6 +338,23 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         s.network.set_overall(NetworkState::Online);
         s.ready = true;
     });
+    for conversation in hub.read(|s| {
+        s.groups
+            .ordered()
+            .iter()
+            .map(|g| g.conversation_id)
+            .collect::<Vec<_>>()
+    }) {
+        let page = core.group_history.restore(conversation, core.my_device);
+        if !page.is_empty() {
+            hub.update(|s| {
+                s.timelines
+                    .entry(conversation)
+                    .or_default()
+                    .prepend_page(page);
+            });
+        }
+    }
     {
         let saved: Vec<_> = core
             .group_unread
@@ -449,6 +469,37 @@ impl Core {
         }
     }
 
+    /// Send a reply or reaction in a direct chat.
+    async fn send_to_chat(&self, conversation: ConversationId, content: MessageContent) {
+        let Some(peer) = self.peers().ticket(conversation).cloned() else {
+            self.hub.notify(
+                NoticeLevel::Warning,
+                "Replies and reactions work in direct chats only.",
+            );
+            return;
+        };
+        match self
+            .service
+            .send_content(conversation, &peer, content.clone())
+            .await
+        {
+            Ok(message_id) => {
+                self.fan_out_content(conversation, message_id, &content)
+                    .await;
+                // This account's other devices get the words of a reply.
+                if let Some(text) = content.text() {
+                    self.sync_sent_to_linked(conversation, message_id, text)
+                        .await;
+                }
+                self.hub.update(|s| {
+                    s.record_outgoing(conversation, message_id, content);
+                });
+                self.advance_read(conversation);
+            }
+            Err(e) => self.fail("That couldn’t be sent", e),
+        }
+    }
+
     /// Send a text to a direct chat and every device that should have it.
     pub(crate) async fn send_text_to(
         &self,
@@ -465,7 +516,8 @@ impl Core {
                 // The contact's other devices get their own copy, each with its
                 // own outbox row, filed under a hidden conversation so it never
                 // shows twice in this chat.
-                self.fan_out_text(conversation, message_id, &text).await;
+                self.fan_out_content(conversation, message_id, &MessageContent::Text(text.clone()))
+                    .await;
                 // This account's other devices keep a complete chat too.
                 self.sync_sent_to_linked(conversation, message_id, &text)
                     .await;
@@ -919,11 +971,11 @@ impl Core {
         crate::attach::validate_voice_message(&plaintext)
     }
 
-    async fn fan_out_text(
+    async fn fan_out_content(
         &self,
         conversation: ConversationId,
         message: MessageId,
-        text: &siar_domain::MessageText,
+        content: &MessageContent,
     ) {
         let siblings = self
             .contact_devices
@@ -933,7 +985,9 @@ impl Core {
         let mut copies = Vec::new();
         for (device, sibling) in siblings {
             let hidden = crate::peers::conversation_for(&sibling);
-            match self.service.send_text(hidden, &sibling, text.clone()).await {
+            match self.service
+                .send_content(hidden, &sibling, content.clone())
+                .await {
                 Ok(copy) => copies.push((device, copy)),
                 Err(e) => {
                     tracing::debug!(error = %e, "couldn’t queue a copy for a contact’s other device");
@@ -1298,6 +1352,19 @@ impl Core {
 
     /// The user has seen everything in this chat up to now: persist it, so
     /// the same messages don't come back as unread after a restart.
+    /// Persist a group message that just reached the timeline.
+    fn remember_group_message(&self, conversation: ConversationId, message_id: MessageId) {
+        let entry = self.hub.read(|s| {
+            let t = s.timelines.get(&conversation)?;
+            let found = t.visible().find(|e| e.message_id == message_id).cloned();
+            found
+        });
+        if let Some(entry) = entry {
+            self.group_history
+                .remember(conversation, &entry, self.my_device);
+        }
+    }
+
     /// Write a group's current badge to disk; other chats are left alone.
     fn save_group_unread(&self, conversation: ConversationId) {
         let count = self.hub.read(|s| {
@@ -1644,6 +1711,29 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                 core.send_text_to(conversation, &peer, text).await;
             }
             AppCommand::SearchMessages { query } => core.search(query),
+            AppCommand::SendReply {
+                conversation,
+                to,
+                text,
+            } => {
+                core.send_to_chat(conversation, MessageContent::Reply { to, text })
+                    .await;
+            }
+            AppCommand::React {
+                conversation,
+                target,
+                kind,
+                remove,
+            } => {
+                if usize::from(kind) < siar_domain::REACTIONS.len() {
+                    let content = MessageContent::Reaction {
+                        target,
+                        kind,
+                        remove,
+                    };
+                    core.send_to_chat(conversation, content).await;
+                }
+            }
             AppCommand::SendEmergencyAlert {
                 kind,
                 note,
@@ -1892,9 +1982,12 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                     .send_text_mls(conversation, text.clone())
                     .await
                 {
-                    Ok(message_id) => core.hub.update(|s| {
-                        s.record_outgoing(conversation, message_id, MessageContent::Text(text));
-                    }),
+                    Ok(message_id) => {
+                        core.hub.update(|s| {
+                            s.record_outgoing(conversation, message_id, MessageContent::Text(text));
+                        });
+                        core.remember_group_message(conversation, message_id);
+                    }
                     Err(e) => core.fail("Your group message couldn’t be sent", e),
                 }
             }
@@ -2250,6 +2343,7 @@ async fn incoming_loop(
                                 content,
                             );
                         });
+                        core.remember_group_message(envelope.conversation_id, envelope.message_id);
                         core.save_group_unread(envelope.conversation_id);
                     }
                     Ok(None) => {

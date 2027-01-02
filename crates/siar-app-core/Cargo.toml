@@ -12,6 +12,7 @@ default = []
 calls = [
     "dep:siar-call-adapters",
     "dep:siar-media-audio",
+    "dep:siar-media-core",
     "dep:siar-call-coordinator",
     "dep:siar-call-core",
     "dep:siar-call-io",
@@ -31,6 +32,7 @@ siar-call-protocol = { workspace = true, optional = true }
 siar-call-runtime = { workspace = true, optional = true }
 siar-call-security = { workspace = true, optional = true }
 siar-media-hw = { workspace = true, optional = true }
+siar-media-core = { workspace = true, optional = true }
 siar-media-audio = { path = "../siar-media-audio", optional = true }
 ed25519-dalek = { workspace = true, optional = true }
 siar-domain.workspace = true
@@ -66,5 +68,3 @@ blake3.workspace = true
 thiserror.workspace = true
 workspace-hack = { version = "0.1", path = "../../workspace-hack" }
 
-[dev-dependencies]
-siar-media-core.workspace = true

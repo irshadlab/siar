@@ -167,6 +167,7 @@ pub fn capture(s: &Slices) -> Vec<(SectionKey, Section)> {
     out.push((SectionKey::Link, Section::Link((&s.link).into())));
     out.push((SectionKey::Calls, Section::Calls((&s.calls).into())));
     out.push((SectionKey::Voice, Section::Voice((&s.voice).into())));
+    out.push((SectionKey::Search, Section::Search((&s.search).into())));
 
     // One section per preview (a section is size-bounded on its own), the
     // lowest ids first so the same set is chosen every time.

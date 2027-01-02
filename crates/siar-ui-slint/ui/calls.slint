@@ -1,0 +1,179 @@
+// Calls (ui-ux-07): the in-window call panel, which stays reachable from every
+// page (§93), and the recent-calls page.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AppState, CallRow } from "app_state.slint";
+import { Icon, IconButton, Button, Avatar, EmptyState, PageTitle } from "components.slint";
+
+export component CallPanel inherits Rectangle {
+    width: min(Theme.window-width - 2 * Theme.sp-lg, 360px * Theme.ui-scale);
+    height: body.preferred-height;
+    background: Theme.surface-overlay;
+    border-radius: Theme.radius-lg;
+    border-width: 2px;
+    border-color: AppState.call-incoming ? Theme.action-primary : Theme.border-strong;
+
+    // Ticks the duration label, and pulls video frames while there are any.
+    Timer {
+        interval: AppState.call-remote-camera || AppState.call-camera ? 66ms : 1000ms;
+        running: true;
+        triggered => { AppState.tick-call(); }
+    }
+    // Clicks on the panel must not fall through to the page underneath.
+    TouchArea { }
+
+    body := VerticalLayout {
+        padding: Theme.sp-md;
+        spacing: Theme.sp-sm;
+        Text {
+            text: AppState.call-name;
+            color: Theme.text-primary;
+            font-size: Theme.ty-title-md;
+            font-weight: 700;
+            overflow: elide;
+        }
+        Text {
+            text: AppState.call-status;
+            color: Theme.text-secondary;
+            font-size: Theme.ty-body-md;
+            wrap: word-wrap;
+        }
+        if AppState.call-remote-camera: Rectangle {
+            height: (360px * Theme.ui-scale - 2 * Theme.sp-md) * 9 / 16;
+            background: black;
+            border-radius: Theme.radius-md;
+            clip: true;
+            Image {
+                source: AppState.call-frame;
+                width: parent.width;
+                height: parent.height;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-label: "Video from " + AppState.call-name;
+            }
+        }
+        if AppState.call-has-preview: HorizontalLayout {
+            alignment: end;
+            spacing: Theme.sp-sm;
+            Text {
+                text: "You";
+                color: Theme.text-muted;
+                font-size: Theme.ty-body-sm;
+                vertical-alignment: bottom;
+            }
+            Image {
+                source: AppState.call-preview;
+                width: 112px * Theme.ui-scale;
+                height: 63px * Theme.ui-scale;
+                image-fit: contain;
+                accessible-role: image;
+                accessible-label: "Your camera";
+            }
+        }
+        if AppState.call-incoming: HorizontalLayout {
+            spacing: Theme.sp-sm;
+            Button {
+                text: "Decline";
+                kind: "destructive";
+                horizontal-stretch: 1;
+                clicked => { AppState.end-call(AppState.call-id); }
+            }
+            Button {
+                // §10: say that answering turns the camera on.
+                text: AppState.call-video ? "Answer with camera" : "Answer";
+                kind: "primary";
+                horizontal-stretch: 1;
+                clicked => { AppState.accept-call(AppState.call-id); }
+            }
+        }
+        if !AppState.call-incoming: HorizontalLayout {
+            spacing: Theme.sp-sm;
+            alignment: center;
+            IconButton {
+                icon: AppState.call-muted ? @image-url("icons/mic-off.svg") : @image-url("icons/mic.svg");
+                label: AppState.call-muted ? "Unmute microphone" : "Mute microphone";
+                selected: AppState.call-muted;
+                clicked => { AppState.mute-call(AppState.call-id, !AppState.call-muted); }
+            }
+            if AppState.call-video: IconButton {
+                icon: AppState.call-camera ? @image-url("icons/video.svg") : @image-url("icons/video-off.svg");
+                label: AppState.call-camera ? "Turn camera off" : "Turn camera on";
+                selected: !AppState.call-camera;
+                clicked => { AppState.camera-call(AppState.call-id, !AppState.call-camera); }
+            }
+            Button {
+                text: "Hang up";
+                kind: "destructive";
+                has-icon: true;
+                icon: @image-url("icons/phone-off.svg");
+                clicked => { AppState.end-call(AppState.call-id); }
+            }
+        }
+    }
+}
+
+export component CallsPage inherits Rectangle {
+    background: Theme.surface-base;
+    VerticalLayout {
+        padding: Theme.sp-lg;
+        spacing: Theme.sp-md;
+        PageTitle { text: "Calls"; }
+        if !AppState.calls-available: Text {
+            text: "Calling isn’t available. Start the Siar service from a build with calls turned on.";
+            color: Theme.status-warning;
+            font-size: Theme.ty-body-md;
+            wrap: word-wrap;
+        }
+        if AppState.call-log.length == 0: EmptyState {
+            vertical-stretch: 1;
+            icon: @image-url("icons/call.svg");
+            title: "No calls yet";
+            body: "Open a chat with a saved contact to call them. They need to have saved you too.";
+        }
+        if AppState.call-log.length > 0: ListView {
+            vertical-stretch: 1;
+            for row in AppState.call-log: Rectangle {
+                height: 60px * Theme.ui-scale;
+                HorizontalLayout {
+                    padding: Theme.sp-sm;
+                    spacing: Theme.sp-md;
+                    Avatar {
+                        initial: row.initial;
+                        hue: row.hue;
+                        y: (parent.height - self.height) / 2;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        Text {
+                            text: row.name;
+                            color: row.missed ? Theme.status-error : Theme.text-primary;
+                            font-size: Theme.ty-title-sm;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: row.detail;
+                            color: Theme.text-muted;
+                            font-size: Theme.ty-body-sm;
+                            overflow: elide;
+                        }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/call.svg");
+                        label: "Call " + row.name;
+                        enabled: AppState.calls-available && !AppState.has-call;
+                        clicked => { AppState.start-call(row.account, false); }
+                    }
+                    IconButton {
+                        icon: @image-url("icons/video.svg");
+                        label: "Video call " + row.name;
+                        enabled: AppState.calls-available && !AppState.has-call;
+                        clicked => { AppState.start-call(row.account, true); }
+                    }
+                }
+            }
+        }
+    }
+}

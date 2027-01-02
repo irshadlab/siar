@@ -425,6 +425,7 @@ component InviteCard inherits Rectangle {
 }
 
 export component GroupsPage inherits PageBody {
+    private property <string> confirm-remove;
     title: AppState.selected-group-id == "" ? "Groups" : AppState.selected-group-label;
     subtitle: AppState.selected-group-id == "" ? "Create a group, accept an invite, or select a group to add members." : "";
 
@@ -439,6 +440,41 @@ export component GroupsPage inherits PageBody {
             copied => {
                 AppState.notice-kind = NoticeKind.success;
                 AppState.notice-text = "Key package copied";
+            }
+        }
+
+        if AppState.selected-group-id != "": Card {
+            heading: "Members";
+            VerticalLayout {
+                spacing: Theme.sp-sm;
+                for member in AppState.members: HorizontalLayout {
+                    spacing: Theme.sp-sm;
+                    Text {
+                        text: member.name + (member.is-me ? " (you)" : "");
+                        color: Theme.text-primary;
+                        font-size: Theme.ty-body-md;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    // §57: an admin action, confirmed before it happens.
+                    if AppState.selected-group-admin && !member.is-me && root.confirm-remove != member.account: Button {
+                        text: "Remove";
+                        clicked => { root.confirm-remove = member.account; }
+                    }
+                    if root.confirm-remove == member.account: Button {
+                        text: "Keep";
+                        clicked => { root.confirm-remove = ""; }
+                    }
+                    if root.confirm-remove == member.account: Button {
+                        text: "Remove " + member.name;
+                        kind: "destructive";
+                        clicked => {
+                            AppState.remove-member(AppState.selected-group-id, member.account);
+                            root.confirm-remove = "";
+                        }
+                    }
+                }
             }
         }
 
@@ -781,10 +817,62 @@ export component SecurityPage inherits PageBody {
 export component SettingsPage inherits PageBody {
     in-out property <bool> show-full-fingerprint: false;
     in-out property <bool> show-diagnostics: false;
+    private property <bool> confirm-restore;
     title: "Settings";
     subtitle: "Appearance applies instantly and is remembered on this device.";
     VerticalLayout {
         spacing: Theme.sp-lg;
+        Card {
+            heading: "Backup and restore";
+            VerticalLayout {
+                spacing: Theme.sp-sm;
+                Text {
+                    text: "Backups are encrypted with the passphrase set as secrets.backup_passphrase in daemon.toml. Keep it somewhere safe: without it a backup can’t be opened.";
+                    color: Theme.text-muted;
+                    font-size: Theme.ty-body-sm;
+                    wrap: word-wrap;
+                }
+                backup-folder := TextField {
+                    label: "Backup folder";
+                    placeholder: "Full path of a backup folder";
+                    enabled: !AppState.backup-busy;
+                    edited => { root.confirm-restore = false; }
+                }
+                HorizontalLayout {
+                    spacing: Theme.sp-sm;
+                    alignment: start;
+                    Button {
+                        text: "Back up now";
+                        kind: "primary";
+                        enabled: !AppState.backup-busy && backup-folder.text != "";
+                        clicked => {
+                            root.confirm-restore = false;
+                            AppState.run-backup(false, backup-folder.text);
+                        }
+                    }
+                    if !root.confirm-restore: Button {
+                        text: "Restore…";
+                        enabled: !AppState.backup-busy && backup-folder.text != "";
+                        clicked => { root.confirm-restore = true; }
+                    }
+                    if root.confirm-restore: Button {
+                        text: "Replace my data with the newest backup";
+                        kind: "destructive";
+                        enabled: !AppState.backup-busy;
+                        clicked => {
+                            root.confirm-restore = false;
+                            AppState.run-backup(true, backup-folder.text);
+                        }
+                    }
+                }
+                if AppState.backup-busy || AppState.backup-status != "": Text {
+                    text: AppState.backup-busy ? "Working…" : AppState.backup-status;
+                    color: Theme.text-primary;
+                    font-size: Theme.ty-body-md;
+                    wrap: word-wrap;
+                }
+            }
+        }
         Card {
             heading: "Appearance";
             VerticalLayout {

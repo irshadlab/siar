@@ -8918,8 +8918,10 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "blake3",
+ "chacha20poly1305 0.11.0",
  "directories",
  "ed25519-dalek 3.0.0",
+ "getrandom 0.3.4",
  "iroh",
  "postcard",
  "rand_core 0.9.5",
@@ -8958,6 +8960,7 @@ dependencies = [
  "tracing",
  "uuid",
  "workspace-hack",
+ "zeroize",
 ]
 
 [[package]]

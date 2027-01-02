@@ -126,13 +126,21 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
             });
             match parsed {
                 Ok(text) => {
+                    let mut reply_to = None;
                     if let Some(w) = weak.upgrade() {
-                        w.global::<AppState>().set_composer_draft("".into());
+                        let app = w.global::<AppState>();
+                        app.set_composer_draft("".into());
+                        reply_to = parse_id::<MessageId>(&app.get_replying_to());
+                        app.set_replying_to(Default::default());
                     }
-                    let command = if is_group {
-                        AppCommand::SendGroupMessage { conversation, text }
-                    } else {
-                        AppCommand::SendMessage { conversation, text }
+                    let command = match reply_to {
+                        _ if is_group => AppCommand::SendGroupMessage { conversation, text },
+                        Some(to) => AppCommand::SendReply {
+                            conversation,
+                            to,
+                            text,
+                        },
+                        None => AppCommand::SendMessage { conversation, text },
                     };
                     hub.dispatch(command);
                 }
@@ -335,6 +343,28 @@ pub(crate) fn install(window: &MainWindow, hub: &UiHub) {
         let hub = hub.clone();
         app.on_finish_recording(move |send| {
             hub.dispatch(AppCommand::FinishVoiceRecording { send });
+        });
+    }
+
+    {
+        let hub = hub.clone();
+        app.on_react(move |id, kind| {
+            let (Some(target), Ok(kind)) = (parse_id::<MessageId>(&id), u8::try_from(kind)) else {
+                return;
+            };
+            let Some((conversation, mine)) = hub.read(|s| {
+                let c = s.selected?;
+                Some((c, s.timelines.get(&c)?.reactions(target).1))
+            }) else {
+                return;
+            };
+            hub.dispatch(AppCommand::React {
+                conversation,
+                target,
+                kind,
+                // Choosing your current reaction again takes it back.
+                remove: mine == Some(kind),
+            });
         });
     }
 

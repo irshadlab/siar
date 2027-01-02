@@ -11,12 +11,14 @@ import {
     ContactSidebar, ContactsPage, GroupSidebar, GroupsPage,
     SecuritySidebar, SecurityPage, ConnectPage, SettingsPage
 } from "pages.slint";
+import { CallPanel, CallsPage } from "calls.slint";
+import { EmergencyPage } from "emergency.slint";
 
 // Re-exported so Rust can name them through the generated module.
 export {
     Theme, ThemeMode, Density, WindowClass, AppState, Page, SecurityTab, NoticeKind
 }
-export { ConversationRow, MessageRow, ContactRow, GroupRow, InviteRow, EventRow, DeviceRow } from "app_state.slint";
+export { SearchRow, CallRow, MemberRow, ConversationRow, MessageRow, ContactRow, GroupRow, InviteRow, EventRow, DeviceRow } from "app_state.slint";
 
 component RailButton inherits Rectangle {
     in property <image> icon;
@@ -30,7 +32,7 @@ component RailButton inherits Rectangle {
     accessible-label: label + (badge > 0 ? ", " + badge + " need attention" : "");
     accessible-action-default => { root.clicked(); }
 
-    height: 56px * Theme.ui-scale;
+    height: 50px * Theme.ui-scale;
     border-radius: Theme.radius-md;
     background: selected ? Theme.surface-selected
         : ta.pressed ? Theme.surface-pressed
@@ -85,7 +87,7 @@ component Rail inherits Rectangle {
     background: Theme.surface-rail;
     VerticalLayout {
         padding: Theme.sp-sm;
-        spacing: Theme.sp-xs;
+        spacing: 2px;
         RailButton {
             icon: @image-url("icons/chat.svg");
             label: "Chats";
@@ -107,12 +109,24 @@ component Rail inherits Rectangle {
             clicked => { AppState.page = Page.groups; AppState.content-open = false; }
         }
         RailButton {
+            icon: @image-url("icons/call.svg");
+            label: "Calls";
+            selected: AppState.page == Page.calls;
+            clicked => { AppState.page = Page.calls; }
+        }
+        RailButton {
             icon: @image-url("icons/link.svg");
             label: "Connect";
             selected: AppState.page == Page.connect;
             clicked => { AppState.page = Page.connect; }
         }
         Rectangle { vertical-stretch: 1; }
+        RailButton {
+            icon: @image-url("icons/alert.svg");
+            label: "SOS";
+            selected: AppState.page == Page.emergency;
+            clicked => { AppState.page = Page.emergency; }
+        }
         RailButton {
             icon: @image-url("icons/shield.svg");
             label: "Security";
@@ -286,7 +300,7 @@ export component MainWindow inherits Window {
     title: "Siar";
     icon: @image-url("icons/app-icon.png");
     min-width: 520px;
-    min-height: 460px;
+    min-height: 520px;
     preferred-width: 1180px;
     preferred-height: 760px;
     background: Theme.surface-base;
@@ -335,9 +349,17 @@ export component MainWindow inherits Window {
                 if AppState.page == Page.security: SecurityPage { }
                 if AppState.page == Page.connect: ConnectPage { }
                 if AppState.page == Page.settings: SettingsPage { }
+                if AppState.page == Page.calls: CallsPage { }
+                if AppState.page == Page.emergency: EmergencyPage { }
             }
         }
         StatusBar { }
+    }
+
+    if AppState.has-call && AppState.startup-error == "": CallPanel {
+        x: parent.width - self.width - Theme.sp-lg;
+        // Bottom-right, clear of the security banner and its buttons.
+        y: parent.height - self.height - 26px * Theme.ui-scale - Theme.sp-lg;
     }
 
     Toast {

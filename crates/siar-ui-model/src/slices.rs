@@ -256,7 +256,7 @@ impl Slices {
         message_id: MessageId,
         content: MessageContent,
     ) {
-        if let MessageContent::Text(text) = &content {
+        if let Some(text) = content.text() {
             self.conversations
                 .set_preview(conversation, format!("You: {}", text.as_str()));
         }
@@ -285,13 +285,15 @@ impl Slices {
         sequence: u64,
         content: MessageContent,
     ) {
-        if let MessageContent::Text(text) = &content {
+        // A reaction is not a new message: no preview, no unread.
+        let is_reaction = matches!(content, MessageContent::Reaction { .. });
+        if let Some(text) = content.text() {
             self.conversations
                 .set_preview(conversation, text.as_str().to_string());
         }
         if self.selected == Some(conversation) {
             self.conversations.mark_read(conversation);
-        } else {
+        } else if !is_reaction {
             self.conversations.increment_unread(conversation);
         }
         self.timeline_mut(conversation).push_latest(TimelineWindow {

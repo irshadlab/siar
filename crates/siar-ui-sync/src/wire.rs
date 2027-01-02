@@ -42,6 +42,7 @@ pub enum SectionKey {
     MessageInfo(MessageId),
     Calls,
     Voice,
+    Search,
 }
 
 impl SectionKey {
@@ -64,6 +65,7 @@ impl SectionKey {
             Self::Link => (5, 7),
             Self::Calls => (5, 8),
             Self::Voice => (5, 9),
+            Self::Search => (5, 10),
             Self::Preview(id) => (7, id.as_uuid().as_u128()),
             Self::Timeline(id) => (6, id.as_uuid().as_u128()),
             Self::MessageInfo(id) => (8, id.as_uuid().as_u128()),
@@ -194,6 +196,7 @@ pub enum Section {
     MessageInfo(crate::message_info::MessageInfoDto),
     Calls(crate::calls::CallsDto),
     Voice(crate::voice::VoiceDto),
+    Search(crate::search::SearchDto),
 }
 
 /// One section's change. `section: None` means the section is gone.

@@ -49,9 +49,36 @@ impl MessageText {
 pub enum MessageContent {
     Text(MessageText),
     Attachment(crate::AttachmentReference),
+    // New variants go at the end: the encoding is positional. A peer too old
+    // to know one can't decode it and drops that message.
+    /// A message that quotes another by id. The quoted words are never sent,
+    /// so a sender can't misquote you.
+    Reply {
+        to: crate::MessageId,
+        text: MessageText,
+    },
+    /// Add or take back a reaction; `kind` indexes [`REACTIONS`].
+    Reaction {
+        target: crate::MessageId,
+        kind: u8,
+        remove: bool,
+    },
     // Voice(VoiceMessage)           — later phase
     // Reaction(Reaction)            — later phase
     // System(SystemMessage)
+}
+
+/// The reactions that exist. Append only.
+pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
+
+impl MessageContent {
+    /// The words of a text or a reply.
+    pub fn text(&self) -> Option<&MessageText> {
+        match self {
+            Self::Text(t) | Self::Reply { text: t, .. } => Some(t),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

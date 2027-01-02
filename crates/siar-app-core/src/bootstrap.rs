@@ -118,6 +118,7 @@ pub struct Bootstrapped {
     #[cfg(feature = "calls")]
     pub endpoint: Arc<SiarEndpoint>,
     pub local_account: AccountId,
+    pub group_history: crate::group_history::GroupHistory,
     pub device_id: DeviceId,
     /// Was constructed but discarded (`_key_package_directory`) before
     /// the group UI existed — nothing consumed it. Now needed for the
@@ -241,6 +242,7 @@ pub async fn bootstrap_messaging() -> Result<Bootstrapped> {
     let db = siar_storage::open(&db_path)
         .with_context(|| format!("opening local database at {db_path}"))?;
     let messages = Arc::new(siar_storage::StoolapMessageRepository::new(db.clone()));
+    let group_history = crate::group_history::GroupHistory::new(&identity, messages.clone());
     let message_view: Arc<dyn MessageRepository + Send + Sync> = messages.clone();
     let outbox = Arc::new(siar_storage::StoolapOutboxRepository::new(db.clone()));
     let groups = Arc::new(siar_storage::StoolapGroupRepository::new(db.clone()));
@@ -396,6 +398,7 @@ pub async fn bootstrap_messaging() -> Result<Bootstrapped> {
     }
     let service = Arc::new(service);
     Ok(Bootstrapped {
+        group_history,
         #[cfg(feature = "calls")]
         calls,
         #[cfg(feature = "calls")]

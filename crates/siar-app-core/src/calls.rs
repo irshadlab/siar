@@ -15,7 +15,8 @@ use iroh::{EndpointAddr, EndpointId};
 use siar_call_adapters::CallStore;
 use siar_call_coordinator::{Coordinator, CoordinatorConfig, UiEvent};
 use siar_call_core::{
-    CallCommand, CallState, CallView, DeviceDirectory, HoldState, PeerClass, WaitingAction,
+    AudioRoute, CallCommand, CallState, CallView, DeviceDirectory, HoldState, PeerClass,
+    WaitingAction,
 };
 use siar_call_io::{iroh_sink, EndpointDirectory, IrohCallLink, LinkEvent};
 use siar_call_protocol::{
@@ -27,7 +28,8 @@ use siar_call_runtime::{
 };
 use siar_call_security::{DeviceCallSecurity, DeviceKeyDirectory, HistoryVault};
 use siar_crypto::DeviceIdentity;
-use siar_domain::{AccountId, DeviceId};
+use siar_domain::{AccountId, ConversationId, DeviceId};
+use siar_media_core::{DecodedVideoFrame, RawVideoFrame};
 use siar_messaging::PeerTicket;
 use siar_storage::{Database, StoolapCallRecordRepository};
 use siar_transport::{CallsSink, SiarEndpoint};
@@ -46,6 +48,7 @@ struct Known {
     addr: EndpointAddr,
     name: String,
     ticket_text: String,
+    conversation: ConversationId,
 }
 
 /// The saved contacts, indexed for the two hot lookups. Tickets are decoded
@@ -114,6 +117,7 @@ impl ContactDirectory {
                         dropped.push(device);
                     }
                     Known {
+                        conversation: crate::peers::conversation_for(&t),
                         account,
                         key: t.ed25519_verifying,
                         addr: t.endpoint_addr,
@@ -128,6 +132,17 @@ impl ContactDirectory {
         g.by_endpoint = next.iter().map(|(d, k)| (k.addr.id, *d)).collect();
         g.by_device = next;
         dropped
+    }
+
+    fn callable(&self) -> Vec<(ConversationId, AccountId)> {
+        let mut v = self.read(|i| {
+            i.by_device
+                .values()
+                .map(|k| (k.conversation, k.account))
+                .collect::<Vec<_>>()
+        });
+        v.sort_by_key(|(c, _)| c.to_string());
+        v
     }
 
     fn name_of(&self, account: AccountId) -> String {
@@ -226,6 +241,59 @@ pub fn frames_path(data_dir: &Path, device: DeviceId) -> PathBuf {
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| data_dir.to_path_buf())
         .join(format!("siar-video-{}.frame", device.as_uuid()))
+}
+
+/// Where your own camera preview is published, beside the remote frames.
+pub fn preview_path(frames: &Path) -> PathBuf {
+    frames.with_extension("self")
+}
+
+/// Publishes what the camera captured, for the window's self-view, on the way
+/// to the encoder.
+struct SelfView {
+    inner: Box<dyn MediaDevices>,
+    writer: FrameWriter,
+}
+
+impl MediaDevices for SelfView {
+    fn pull_video(&mut self) -> Option<RawVideoFrame> {
+        let f = self.inner.pull_video()?;
+        if let Err(e) = self.writer.write(
+            f.resolution.width,
+            f.resolution.height,
+            [&f.y_plane, &f.u_plane, &f.v_plane],
+        ) {
+            tracing::debug!(error = %e, "couldn’t publish the self-view");
+        }
+        Some(f)
+    }
+    fn start_audio(&mut self) {
+        self.inner.start_audio();
+    }
+    fn pull_audio(&mut self) -> Option<Vec<i16>> {
+        self.inner.pull_audio()
+    }
+    fn push_audio(&mut self, pcm: &[i16]) {
+        self.inner.push_audio(pcm);
+    }
+    fn set_muted(&mut self, muted: bool) {
+        self.inner.set_muted(muted);
+    }
+    fn set_route(&mut self, route: AudioRoute) {
+        self.inner.set_route(route);
+    }
+    fn start_camera(&mut self, width: u32, height: u32, fps: u16) {
+        self.inner.start_camera(width, height, fps);
+    }
+    fn stop_camera(&mut self) {
+        self.inner.stop_camera();
+    }
+    fn render(&mut self, frame: DecodedVideoFrame) {
+        self.inner.render(frame);
+    }
+    fn close(&mut self) {
+        self.inner.close();
+    }
 }
 
 pub fn desktop_devices(frames: &Path) -> Box<dyn MediaDevices> {
@@ -341,6 +409,12 @@ impl CallService {
             EPOCH,
         ));
         let frames_text = frames.display().to_string();
+        let preview = preview_path(&frames);
+        let preview_text = preview.display().to_string();
+        let devices: Box<dyn MediaDevices> = Box::new(SelfView {
+            inner: devices,
+            writer: FrameWriter::new(&preview),
+        });
         let config = CoordinatorConfig {
             auto_teardown: false,
             ..Default::default()
@@ -387,6 +461,7 @@ impl CallService {
         hub.update(|s| {
             s.calls.available = true;
             s.calls.remote_frames_path = Some(frames_text);
+            s.calls.local_frames_path = Some(preview_text);
             s.calls.recent = initial;
         });
         let service = Self {
@@ -501,6 +576,10 @@ async fn publish(
             return;
         }
         service.contacts_changed(&hub).await;
+        let callable = service.directory.callable();
+        if hub.read(|s| s.calls.callable != callable) {
+            hub.update(|s| s.calls.callable = callable);
+        }
         match event {
             Some(UiEvent::Incoming {
                 from,
@@ -525,6 +604,10 @@ async fn publish(
             .collect();
         if live.iter().all(|c| !c.remote_camera_on) {
             let _ = std::fs::remove_file(&service.frames);
+        }
+        // Nor your own picture once the camera is off.
+        if live.iter().all(|c| !c.camera_on) {
+            let _ = std::fs::remove_file(preview_path(&service.frames));
         }
         let changed = hub.read(|s| s.calls.live != live);
         if changed {

@@ -807,3 +807,73 @@ fn tapping_a_status_opens_per_device_delivery_and_closing_forgets_it() {
     assert_eq!(h.app().get_info_message_id(), "");
     assert_eq!(h.app().get_info_rows().row_count(), 0);
 }
+
+#[test]
+fn call_voice_and_emergency_actions_become_commands() {
+    let mut h = Harness::new(1180, 760);
+    populate(&h.hub);
+    h.flush();
+    let _ = h.commands();
+    let account = siar_domain::AccountId::new();
+    let key = "abababababababababababababababab";
+    h.app().invoke_start_call(account.to_string().into(), true);
+    h.app().invoke_accept_call(key.into());
+    h.app().invoke_end_call("not-a-call".into());
+    h.app().invoke_finish_recording(false);
+    assert!(h
+        .app()
+        .invoke_send_emergency(2, "help".into(), "".into(), "".into()));
+    assert!(!h
+        .app()
+        .invoke_send_emergency(0, "".into(), "12".into(), "".into()));
+    let sent = h.commands();
+    assert!(matches!(sent[0], AppCommand::StartVideoCall { peer } if peer == account));
+    assert!(matches!(sent[1], AppCommand::AcceptCall { call } if call == [0xAB; 16]));
+    assert!(matches!(
+        sent[2],
+        AppCommand::FinishVoiceRecording { send: false }
+    ));
+    assert!(matches!(
+        sent[3],
+        AppCommand::SendEmergencyAlert {
+            kind: siar_ui_state::EmergencyKind::Medical,
+            location: None,
+            ..
+        }
+    ));
+    assert_eq!(sent.len(), 4, "the bad id and half a location send nothing");
+}
+
+#[test]
+fn a_half_typed_message_does_not_follow_you_into_another_chat() {
+    let h = Harness::new(1180, 760);
+    populate(&h.hub);
+    h.flush();
+    let chats: Vec<String> = h.hub.read(|s| {
+        s.conversations
+            .ordered()
+            .iter()
+            .map(|c| c.id.to_string())
+            .collect()
+    });
+    let open = |id: &str| {
+        h.app().invoke_open_conversation(id.into());
+        h.flush();
+    };
+    open(&chats[0]);
+    h.app().set_composer_draft("only for the first".into());
+    h.app().invoke_draft_edited("only for the first".into());
+    open(&chats[1]);
+    assert_eq!(h.app().get_composer_draft().as_str(), "");
+    open(&chats[0]);
+    assert_eq!(h.app().get_composer_draft().as_str(), "only for the first");
+}
+
+#[test]
+fn backup_runs_once_while_one_is_in_progress() {
+    let h = Harness::new(1180, 760);
+    h.app().invoke_run_backup(false, "/tmp/b".into());
+    h.app().invoke_run_backup(true, "/tmp/b".into());
+    assert!(h.app().get_backup_busy());
+    assert_eq!(*h.backups.lock().unwrap(), [(false, "/tmp/b".to_owned())]);
+}

@@ -877,3 +877,22 @@ fn backup_runs_once_while_one_is_in_progress() {
     assert!(h.app().get_backup_busy());
     assert_eq!(*h.backups.lock().unwrap(), [(false, "/tmp/b".to_owned())]);
 }
+
+#[test]
+fn replying_sends_a_reply_and_a_repeated_reaction_takes_it_back() {
+    let mut h = Harness::new(1180, 760);
+    populate(&h.hub);
+    h.flush();
+    let _ = h.commands();
+    let target = h.hub.read(|s| {
+        let c = s.selected.unwrap();
+        s.timelines[&c].visible().next().unwrap().message_id
+    });
+    h.app().set_replying_to(target.to_string().into());
+    h.app().invoke_send_message("sure".into());
+    h.app().invoke_react(target.to_string().into(), 1);
+    let sent = h.commands();
+    assert!(matches!(&sent[0], AppCommand::SendReply { to, .. } if *to == target));
+    assert!(matches!(sent[1], AppCommand::React { kind: 1, remove: false, .. }));
+    assert_eq!(h.app().get_replying_to().as_str(), "");
+}

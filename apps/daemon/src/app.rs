@@ -217,6 +217,11 @@ impl DaemonApp {
                                     r.media_type,
                                     r.encrypted_size.bytes()
                                 ),
+                                MessageContent::Reply { text, .. } => {
+                                    format!("{who}  (reply) {}", text.as_str())
+                                }
+                                // Never listed: timelines absorb reactions.
+                                MessageContent::Reaction { .. } => String::new(),
                             }
                         })
                         .collect::<Vec<_>>()

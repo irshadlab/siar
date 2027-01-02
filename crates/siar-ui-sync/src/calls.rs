@@ -48,6 +48,8 @@ pub struct CallsDto {
     pub live: Vec<LiveDto>,
     pub recent: Vec<LogDto>,
     pub remote_frames_path: Option<String>,
+    pub local_frames_path: Option<String>,
+    pub callable: Vec<(siar_domain::ConversationId, AccountId)>,
 }
 
 macro_rules! phases {
@@ -79,6 +81,8 @@ impl From<&CallsState> for CallsDto {
         Self {
             available: s.available,
             remote_frames_path: s.remote_frames_path.clone(),
+            local_frames_path: s.local_frames_path.clone(),
+            callable: s.callable.clone(),
             live: s
                 .live
                 .iter()
@@ -118,6 +122,8 @@ impl From<&CallsDto> for CallsState {
         Self {
             available: s.available,
             remote_frames_path: s.remote_frames_path.clone(),
+            local_frames_path: s.local_frames_path.clone(),
+            callable: s.callable.clone(),
             live: s
                 .live
                 .iter()

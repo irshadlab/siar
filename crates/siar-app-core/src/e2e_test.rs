@@ -692,6 +692,16 @@ async fn group_invite_is_one_step_for_the_admin_and_one_tap_for_the_invitee() {
     drop(b);
     let b = start_node(&tmp.join("b")).await;
     wait_until("badge restored", || unread_of(&b) == before).await;
+    // …and so are the messages it counts.
+    wait_until("group history restored", || {
+        b.hub.read(|s| {
+            s.timelines.get(&conv).is_some_and(|t| {
+                let texts: Vec<_> = t.visible().map(text_of).collect();
+                texts.iter().any(|t| *t == "for later") && texts.iter().any(|t| *t == "hi admin")
+            })
+        })
+    })
+    .await;
 }
 
 fn open_events(n: &Node) -> usize {
@@ -2586,4 +2596,69 @@ async fn search_finds_a_message_in_chat_history() {
     })
     .await;
     assert_eq!(a.hub.read(|s| s.search.hits.len()), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn a_reply_and_a_reaction_reach_the_other_side() {
+    use siar_domain::MessageContent;
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-react-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    for (me, other) in [(&a, &b), (&b, &a)] {
+        let ticket_text = other.hub.read(|s| s.identity.ticket.clone());
+        me.tx
+            .send(AppCommand::PairWithTicket { ticket_text })
+            .await
+            .unwrap();
+    }
+    wait_until("paired", || {
+        a.hub.read(|s| s.selected.is_some_and(|c| s.can_send(c)))
+            && b.hub.read(|s| s.selected.is_some())
+    })
+    .await;
+    let conv = a.hub.read(|s| s.selected.unwrap());
+    let conv_b = b.hub.read(|s| s.selected.unwrap());
+    a.tx.send(AppCommand::SendMessage {
+        conversation: conv,
+        text: MessageText::parse("lunch?".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    wait_until("B has it", || {
+        b.hub
+            .read(|s| s.timelines.get(&conv_b).is_some_and(|t| t.visible().count() == 1))
+    })
+    .await;
+    let id = b
+        .hub
+        .read(|s| s.timelines[&conv_b].visible().next().unwrap().message_id);
+    b.tx.send(AppCommand::React {
+        conversation: conv_b,
+        target: id,
+        kind: 0,
+        remove: false,
+    })
+    .await
+    .unwrap();
+    b.tx.send(AppCommand::SendReply {
+        conversation: conv_b,
+        to: id,
+        text: MessageText::parse("yes".into()).unwrap(),
+    })
+    .await
+    .unwrap();
+    wait_until("A sees both", || {
+        a.hub.read(|s| {
+            s.timelines.get(&conv).is_some_and(|t| {
+                t.reactions(id).0 == Some(0)
+                    && t.visible().any(|e| {
+                        matches!(&e.content, MessageContent::Reply { to, .. } if *to == id)
+                    })
+                    && t.visible().count() == 2
+            })
+        })
+    })
+    .await;
 }

@@ -41,6 +41,6 @@ pub use mailbox::{
     now_millis, prepare_envelope, MailboxCapability, MailboxEnvelope, MailboxError,
     MAX_MAILBOX_ENVELOPE_BYTES,
 };
-pub use message::{MessageContent, MessageText, TextParseError};
+pub use message::{MessageContent, MessageText, TextParseError, REACTIONS};
 pub use priority::MessagePriority;
 pub use retry::{backoff_millis, with_jitter};

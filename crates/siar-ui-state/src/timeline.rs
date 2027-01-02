@@ -19,6 +19,9 @@ pub const PAGE_SIZE: usize = 50;
 
 #[derive(Debug, Default)]
 pub struct TimelineState {
+    /// Reactions by target message, as `[theirs, mine]`, each with the
+    /// sequence that set it so that load order doesn't matter.
+    reactions: std::collections::HashMap<MessageId, [Option<(u64, Option<u8>)>; 2]>,
     /// Oldest-first internally (simplifies the append/prepend math);
     /// `visible()` reverses for newest-first rendering.
     entries: Vec<TimelineWindow>,
@@ -30,6 +33,7 @@ impl TimelineState {
         Self {
             entries: Vec::new(),
             has_more_history: true,
+            reactions: Default::default(),
         }
     }
 
@@ -39,12 +43,64 @@ impl TimelineState {
         Self {
             entries,
             has_more_history,
+            reactions: Default::default(),
         }
     }
 
     /// A freshly-sent or freshly-received message — always appended at
     /// the newest end, regardless of paging state.
+    /// A reaction changes another message; it is not one to show.
+    fn absorb_reaction(&mut self, e: &TimelineWindow) -> bool {
+        let siar_domain::MessageContent::Reaction {
+            target,
+            kind,
+            remove,
+        } = e.content
+        else {
+            return false;
+        };
+        let slot = &mut self.reactions.entry(target).or_default()[usize::from(e.from_me)];
+        if slot.is_none_or(|(at, _)| e.sequence >= at) {
+            *slot = Some((e.sequence, (!remove).then_some(kind)));
+        }
+        true
+    }
+
+    /// `(theirs, mine)`, indexes into `siar_domain::REACTIONS`.
+    pub fn reactions(&self, message: MessageId) -> (Option<u8>, Option<u8>) {
+        self.reactions
+            .get(&message)
+            .map_or((None, None), |[theirs, mine]| {
+                (theirs.and_then(|r| r.1), mine.and_then(|r| r.1))
+            })
+    }
+
+    /// Every reaction, for mirroring into another process.
+    pub fn all_reactions(&self) -> Vec<(MessageId, Option<u8>, Option<u8>)> {
+        let mut out: Vec<_> = self
+            .reactions
+            .keys()
+            .map(|id| {
+                let (theirs, mine) = self.reactions(*id);
+                (*id, theirs, mine)
+            })
+            .collect();
+        out.sort_by_key(|(id, _, _)| id.to_string());
+        out
+    }
+
+    /// Replace the reactions with ones taken from the owning process.
+    pub fn set_reactions(&mut self, all: &[(MessageId, Option<u8>, Option<u8>)]) {
+        self.reactions = all
+            .iter()
+            .map(|&(id, theirs, mine)| (id, [Some((0, theirs)), Some((0, mine))]))
+            .collect();
+    }
+
     pub fn push_latest(&mut self, entry: TimelineWindow) {
+        if self.absorb_reaction(&entry) {
+            return;
+        }
         self.entries.push(entry);
     }
 
@@ -54,6 +110,7 @@ impl TimelineState {
     /// page means we've hit the start of the conversation).
     pub fn prepend_page(&mut self, mut older_page: Vec<TimelineWindow>) {
         self.has_more_history = older_page.len() == PAGE_SIZE;
+        older_page.retain(|e| !self.absorb_reaction(e));
         // Idempotent: a message that arrived live and is also in the page
         // loaded from storage must appear once, not twice.
         older_page.retain(|e| !self.entries.iter().any(|x| x.message_id == e.message_id));
@@ -140,6 +197,28 @@ mod tests {
         let full_page: Vec<_> = (0..PAGE_SIZE as u64).map(entry).collect();
         t.prepend_page(full_page);
         assert!(t.has_more_history());
+    }
+
+    #[test]
+    fn reactions_attach_to_their_target_in_any_load_order() {
+        let mut t = TimelineState::new();
+        let target = entry(1);
+        let react = |sequence, remove| TimelineWindow {
+            content: siar_domain::MessageContent::Reaction {
+                target: target.message_id,
+                kind: 2,
+                remove,
+            },
+            ..entry(sequence)
+        };
+        t.push_latest(react(5, true));
+        t.prepend_page(vec![target.clone(), react(3, false)]);
+        assert_eq!(t.visible().count(), 1);
+        let (theirs, mine) = t.reactions(target.message_id);
+        assert_eq!((theirs, mine), (None, None), "the later removal wins");
+        t.push_latest(react(9, false));
+        let (theirs, mine) = t.reactions(target.message_id);
+        assert!(theirs == Some(2) || mine == Some(2));
     }
 
     #[test]

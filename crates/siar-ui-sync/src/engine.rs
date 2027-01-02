@@ -220,6 +220,11 @@ pub fn capture(s: &Slices) -> Vec<(SectionKey, Section)> {
         });
         let h = s.history.get(&c).copied().unwrap_or_default();
         let dto = TimelineDto {
+            reactions: s
+                .timelines
+                .get(&c)
+                .map(|t| t.all_reactions())
+                .unwrap_or_default(),
             entries,
             has_more,
             paging: PagingDto {

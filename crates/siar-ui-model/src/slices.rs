@@ -89,6 +89,8 @@ pub struct Slices {
     /// shared a single timeline across every conversation.
     pub timelines: HashMap<ConversationId, TimelineState>,
     pub selected: Option<ConversationId>,
+    /// Unsent text of the chats that aren’t open. Local to this window.
+    pub drafts: std::collections::HashMap<ConversationId, String>,
     pub history: HashMap<ConversationId, HistoryPaging>,
     pub conversation_filter: String,
     /// Direct conversations that have a reachable peer. Groups need no
@@ -116,6 +118,7 @@ pub struct Slices {
     pub devices: DeviceListState,
     pub calls: siar_ui_state::CallsState,
     pub voice: siar_ui_state::VoiceState,
+    pub search: siar_ui_state::SearchState,
     pub network: NetworkStatus,
     /// Part 13 status; `None` until the host reports one.
     pub power: Option<crate::power::PowerStatus>,
@@ -173,7 +176,29 @@ impl Slices {
         }
     }
 
+    /// Which conversation holds a message. The process that owns the core must
+    /// not rely on `selected`: that belongs to whichever window is looking.
+    pub fn conversation_of_message(
+        &self,
+        message: siar_domain::MessageId,
+    ) -> Option<ConversationId> {
+        self.timelines
+            .iter()
+            .find(|(_, t)| t.visible().any(|e| e.message_id == message))
+            .map(|(id, _)| *id)
+    }
+
     pub fn select(&mut self, id: ConversationId) {
+        // Each chat keeps its own draft, so half-typed text can never be sent
+        // to whoever was opened next.
+        if self.selected != Some(id) {
+            let next = self.drafts.remove(&id).unwrap_or_default();
+            let previous = self.composer.draft().to_owned();
+            if let Some(old) = self.selected.filter(|_| !previous.is_empty()) {
+                self.drafts.insert(old, previous);
+            }
+            self.composer.set_draft(next);
+        }
         self.selected = Some(id);
         self.conversations.mark_read(id);
         self.open_content = true;
@@ -308,6 +333,21 @@ mod tests {
             .find(|c| c.id == id)
             .unwrap()
             .unread_count
+    }
+
+    #[test]
+    fn drafts_stay_with_their_own_chat() {
+        let mut s = Slices::default();
+        let (a, b) = (ConversationId::new(), ConversationId::new());
+        s.select(a);
+        s.composer.set_draft("for a".into());
+        s.select(b);
+        assert_eq!(s.composer.draft(), "");
+        s.composer.set_draft("for b".into());
+        s.select(a);
+        assert_eq!(s.composer.draft(), "for a");
+        s.select(b);
+        assert_eq!(s.composer.draft(), "for b");
     }
 
     #[test]

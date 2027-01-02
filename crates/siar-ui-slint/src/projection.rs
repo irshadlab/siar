@@ -10,7 +10,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use siar_domain::{MediaType, MessageContent, MessageId};
-use siar_ui_state::{AttachmentPreview, ConversationKind, NetworkState, SecurityEventSeverity};
+use siar_ui_state::{
+    AttachmentPreview, CallPhase, ConversationKind, NetworkState, SecurityEventSeverity,
+};
 use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
@@ -19,8 +21,8 @@ use crate::hub::UiHub;
 use crate::slices::{EventView, NoticeLevel, Slices, VerificationState};
 use crate::text;
 use crate::ui::{
-    AppState, ContactRow, ConversationRow, DeviceRow, EventRow, GroupRow, InfoRow, InviteRow,
-    MainWindow, MessageRow, NoticeKind, PendingLinkRow,
+    AppState, CallRow, ContactRow, ConversationRow, DeviceRow, EventRow, GroupRow, InfoRow,
+    InviteRow, MainWindow, MemberRow, MessageRow, NoticeKind, PendingLinkRow, SearchRow,
 };
 
 /// Longest edge, in logical px, an inline preview is drawn at.
@@ -36,6 +38,11 @@ struct Models {
     devices: Rc<VecModel<DeviceRow>>,
     link_pending: Rc<VecModel<PendingLinkRow>>,
     info_rows: Rc<VecModel<InfoRow>>,
+    call_log: Rc<VecModel<CallRow>>,
+    members: Rc<VecModel<MemberRow>>,
+    search: Rc<VecModel<SearchRow>>,
+    /// The chat whose draft is in the composer.
+    draft_of: std::cell::Cell<Option<siar_domain::ConversationId>>,
 }
 
 #[derive(Default)]
@@ -60,6 +67,10 @@ pub(crate) fn install(window: &MainWindow) {
         devices: Rc::new(VecModel::default()),
         link_pending: Rc::new(VecModel::default()),
         info_rows: Rc::new(VecModel::default()),
+        call_log: Rc::new(VecModel::default()),
+        members: Rc::new(VecModel::default()),
+        search: Rc::new(VecModel::default()),
+        draft_of: Default::default(),
     };
     let app = window.global::<AppState>();
     app.set_conversations(ModelRc::from(models.conversations.clone()));
@@ -71,6 +82,9 @@ pub(crate) fn install(window: &MainWindow) {
     app.set_devices(ModelRc::from(models.devices.clone()));
     app.set_link_pending(ModelRc::from(models.link_pending.clone()));
     app.set_info_rows(ModelRc::from(models.info_rows.clone()));
+    app.set_call_log(ModelRc::from(models.call_log.clone()));
+    app.set_members(ModelRc::from(models.members.clone()));
+    app.set_search_hits(ModelRc::from(models.search.clone()));
     MODELS.with(|m| *m.borrow_mut() = Some(models));
 }
 
@@ -208,7 +222,11 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
     if let Some((id, _)) = selected {
         if let Some(timeline) = s.timelines.get(&id) {
             let mut prev_from_me: Option<bool> = None;
+            let media_only = app.get_media_only();
             for e in timeline.visible() {
+                if media_only && !matches!(e.content, MessageContent::Attachment(_)) {
+                    continue;
+                }
                 let (status_icon, status_label) = if e.from_me {
                     text::delivery(e.delivery_state)
                 } else {
@@ -226,6 +244,7 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
                     MessageContent::Text(t) => {
                         row.kind = 0;
                         row.text = t.as_str().into();
+                        row.alert = t.as_str().starts_with("🆘 ");
                     }
                     MessageContent::Attachment(r) => {
                         let is_image = matches!(
@@ -234,7 +253,19 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
                         );
                         row.attachment_label =
                             text::media_label(r.media_type, r.encrypted_size.bytes()).into();
-                        if is_image {
+                        if r.media_type == MediaType::AudioOpus {
+                            row.kind = 3;
+                            row.voice_state = match &s.voice.playback {
+                                Some(p) if p.message_id == e.message_id => {
+                                    if p.playing {
+                                        2
+                                    } else {
+                                        1
+                                    }
+                                }
+                                _ => 0,
+                            };
+                        } else if is_image {
                             row.kind = 1;
                             apply_preview(
                                 &mut row,
@@ -265,6 +296,73 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
             .decoded
             .retain(|id, _| ready_ids.contains(id))
     });
+
+    project_calls(s, m, app);
+    let hits = s
+        .search
+        .hits
+        .iter()
+        .map(|h| {
+            let name = s
+                .conversations
+                .ordered()
+                .iter()
+                .find(|c| c.id == h.conversation)
+                .map_or_else(|| "Chat".to_owned(), |c| c.display_name.clone());
+            SearchRow {
+                conversation: h.conversation.to_string().into(),
+                name: name.into(),
+                snippet: if h.from_me {
+                    format!("You: {}", h.snippet).into()
+                } else {
+                    h.snippet.clone().into()
+                },
+            }
+        })
+        .collect();
+    sync_model(&m.search, hits);
+    let status = if s.search.query.is_empty() {
+        String::new()
+    } else if s.search.searching {
+        "Searching messages…".to_owned()
+    } else if s.search.hits.is_empty() {
+        "No messages match.".to_owned()
+    } else if s.search.partial {
+        "Messages (newest matches only)".to_owned()
+    } else {
+        "Messages".to_owned()
+    };
+    app.set_search_status(status.into());
+    // Only on a change of chat: otherwise typing would be overwritten.
+    if m.draft_of.replace(s.selected) != s.selected {
+        app.set_media_only(false);
+        app.set_composer_draft(s.composer.draft().into());
+    }
+
+    // ---- group members ------------------------------------------------------
+    let me = s.identity.account;
+    let members: Vec<MemberRow> = s
+        .selected_group
+        .and_then(|id| s.groups.get(id))
+        .map(|g| {
+            g.members
+                .iter()
+                .map(|account| MemberRow {
+                    account: account.to_string().into(),
+                    name: s
+                        .contacts
+                        .ordered()
+                        .iter()
+                        .find(|c| c.account_id == *account && !c.display_name.trim().is_empty())
+                        .map(|c| c.display_name.clone())
+                        .unwrap_or_else(|| text::short_account(&account.to_string()))
+                        .into(),
+                    is_me: me == Some(*account),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    sync_model(&m.members, members);
 
     // ---- contacts -----------------------------------------------------------
     let contact_rows: Vec<ContactRow> = s
@@ -596,11 +694,143 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
     }
 }
 
+fn project_calls(s: &Slices, m: &Models, app: &AppState<'_>) {
+    app.set_calls_available(s.calls.available);
+
+    // A ringing call outranks the one in progress: it is the one needing an answer.
+    let call = s
+        .calls
+        .live
+        .iter()
+        .find(|c| c.incoming && c.phase == CallPhase::Ringing)
+        .or_else(|| s.calls.live.first());
+    app.set_has_call(call.is_some());
+    if let Some(c) = call {
+        app.set_call_id(text::call_key(&c.call).into());
+        app.set_call_name(c.peer_name.clone().into());
+        app.set_call_status(text::call_status(c, now_millis()).into());
+        app.set_call_incoming(c.incoming && c.phase == CallPhase::Ringing);
+        app.set_call_video(c.video_call);
+        app.set_call_muted(c.muted);
+        app.set_call_camera(c.camera_on);
+        if !c.camera_on {
+            app.set_call_has_preview(false);
+        }
+        app.set_call_remote_camera(c.remote_camera_on);
+    } else {
+        app.set_call_remote_camera(false);
+        app.set_call_has_preview(false);
+        app.set_call_preview(Image::default());
+        app.set_call_frame(Image::default());
+    }
+
+    let now = now_millis();
+    let log = s
+        .calls
+        .recent
+        .iter()
+        .map(|c| {
+            let account = c.peer.to_string();
+            CallRow {
+                hue: text::hue_for(&account),
+                initial: text::initial(&c.peer_name).into(),
+                name: c.peer_name.clone().into(),
+                detail: text::call_log_detail(c, now).into(),
+                missed: c.missed,
+                account: account.into(),
+            }
+        })
+        .collect();
+    sync_model(&m.call_log, log);
+
+    let chat_account = s
+        .selected
+        .filter(|_| s.calls.available)
+        .and_then(|id| s.calls.callable.iter().find(|(c, _)| *c == id))
+        .map(|(_, a)| a.to_string())
+        .unwrap_or_default();
+    app.set_chat_call_account(chat_account.into());
+
+    // Shown in every chat while the microphone is on, naming where it will go.
+    let recording = s.voice.recording.as_ref();
+    app.set_recording(recording.is_some());
+    app.set_recording_time(
+        recording
+            .map(|r| {
+                let time = text::clock(r.elapsed_millis / 1000);
+                if Some(r.conversation) == s.selected {
+                    return time;
+                }
+                s.conversations
+                    .ordered()
+                    .iter()
+                    .find(|c| c.id == r.conversation)
+                    .map_or(time.clone(), |c| format!("{time} for {}", c.display_name))
+            })
+            .unwrap_or_default()
+            .into(),
+    );
+}
+
 fn verification_code(state: Option<VerificationState>) -> i32 {
     match state {
         Some(VerificationState::Verified) => 1,
         Some(VerificationState::KeyChanged) => 2,
         _ => 0,
+    }
+}
+
+/// The frame at `path` as an image, unless it is the one numbered `seen`.
+fn frame_image(path: Option<&str>, seen: &std::cell::Cell<u64>) -> Option<Image> {
+    let frame = siar_ui_model::video_frames::read(std::path::Path::new(path?))?;
+    if seen.replace(frame.sequence) == frame.sequence {
+        return None;
+    }
+    let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(frame.width, frame.height);
+    i420_to_rgba(
+        &frame.i420,
+        frame.width as usize,
+        frame.height as usize,
+        pixels.make_mut_slice(),
+    );
+    Some(Image::from_rgba8(pixels))
+}
+
+/// Shows the newest remote frame and your own camera, if either changed.
+pub(crate) fn show_video_frames(s: &Slices, app: &AppState<'_>) {
+    thread_local! {
+        static REMOTE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+        static OWN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    }
+    if let Some(image) =
+        REMOTE.with(|seen| frame_image(s.calls.remote_frames_path.as_deref(), seen))
+    {
+        app.set_call_frame(image);
+    }
+    if let Some(image) = OWN.with(|seen| frame_image(s.calls.local_frames_path.as_deref(), seen)) {
+        app.set_call_preview(image);
+        app.set_call_has_preview(true);
+    }
+}
+
+/// BT.601 limited range, integer arithmetic. `src` is sized by `video_frames::read`.
+fn i420_to_rgba(src: &[u8], width: usize, height: usize, dst: &mut [Rgba8Pixel]) {
+    let (cw, ch) = (width.div_ceil(2), height.div_ceil(2));
+    let (y_plane, chroma) = src.split_at(width * height);
+    let (u_plane, v_plane) = chroma.split_at(cw * ch);
+    for (row, out) in dst.chunks_exact_mut(width.max(1)).enumerate() {
+        for (x, px) in out.iter_mut().enumerate() {
+            let c = 298 * (i32::from(y_plane[row * width + x]) - 16);
+            let at = (row / 2) * cw + x / 2;
+            let (d, e) = (i32::from(u_plane[at]) - 128, i32::from(v_plane[at]) - 128);
+            let clip = |v: i32| ((v + 128) >> 8).clamp(0, 255) as u8;
+            *px = Rgba8Pixel {
+                r: clip(c + 409 * e),
+                g: clip(c - 100 * d - 208 * e),
+                b: clip(c + 516 * d),
+                a: 255,
+            };
+        }
     }
 }
 
@@ -666,6 +896,14 @@ mod tests {
         assert_eq!(model.iter().collect::<Vec<_>>(), vec![1]);
         sync_model(&model, vec![]);
         assert_eq!(model.row_count(), 0);
+    }
+
+    #[test]
+    fn video_conversion_maps_black_and_white() {
+        let mut out = [Rgba8Pixel::default(); 4];
+        i420_to_rgba(&[16, 235, 16, 235, 128, 128], 2, 2, &mut out);
+        assert_eq!((out[0].r, out[0].g, out[0].b), (0, 0, 0));
+        assert_eq!((out[1].r, out[1].g, out[1].b), (255, 255, 255));
     }
 
     #[test]

@@ -142,6 +142,17 @@ pub enum WireCommand {
     SearchMessages {
         query: String,
     },
+    SendReply {
+        conversation: ConversationId,
+        to: MessageId,
+        text: MessageText,
+    },
+    React {
+        conversation: ConversationId,
+        target: MessageId,
+        kind: u8,
+        remove: bool,
+    },
     SendEmergencyAlert {
         /// Index into `EMERGENCY_KINDS`.
         kind: u8,
@@ -321,6 +332,26 @@ impl TryFrom<&AppCommand> for WireCommand {
             } => Self::RemoveGroupMember {
                 conversation: *conversation,
                 member: *member,
+            },
+            A::SendReply {
+                conversation,
+                to,
+                text,
+            } => Self::SendReply {
+                conversation: *conversation,
+                to: *to,
+                text: text.clone(),
+            },
+            A::React {
+                conversation,
+                target,
+                kind,
+                remove,
+            } => Self::React {
+                conversation: *conversation,
+                target: *target,
+                kind: *kind,
+                remove: *remove,
             },
             A::SearchMessages { query } => Self::SearchMessages {
                 query: query.clone(),
@@ -554,6 +585,26 @@ impl WireCommand {
             } => AppCommand::RemoveGroupMember {
                 conversation,
                 member,
+            },
+            Self::SendReply {
+                conversation,
+                to,
+                text,
+            } => AppCommand::SendReply {
+                conversation,
+                to,
+                text,
+            },
+            Self::React {
+                conversation,
+                target,
+                kind,
+                remove,
+            } => AppCommand::React {
+                conversation,
+                target,
+                kind,
+                remove,
             },
             Self::SearchMessages { query } => AppCommand::SearchMessages {
                 // No real query is this long.

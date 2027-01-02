@@ -264,6 +264,9 @@ fn apply_update(s: &mut Slices, u: &SectionUpdate) {
             devices.set_devices(list.iter().map(Into::into).collect());
             s.devices = devices;
         }
+        (SectionKey::Search, Section::Search(q)) => {
+            s.search = q.into();
+        }
         (SectionKey::Voice, Section::Voice(v)) => {
             s.voice = v.into();
         }

@@ -24,6 +24,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use siar_domain::ConversationId;
+use siar_ui_state::CallPhase;
 use siar_ui_model::Slices;
 use siar_ui_state::SecurityEventSeverity;
 
@@ -93,6 +94,8 @@ pub struct NotificationEngine {
 struct Baseline {
     unread: HashMap<ConversationId, u32>,
     events_seen: HashSet<u64>,
+    ringing: HashSet<[u8; 16]>,
+    missed: HashSet<[u8; 16]>,
 }
 
 const PREVIEW_CHARS: usize = 120;
@@ -122,10 +125,27 @@ impl NotificationEngine {
             .map(|e| e.id.get())
             .collect();
 
+        let ringing: HashSet<[u8; 16]> = s
+            .calls
+            .live
+            .iter()
+            .filter(|c| c.incoming && c.phase == CallPhase::Ringing)
+            .map(|c| c.call)
+            .collect();
+        let missed: HashSet<[u8; 16]> = s
+            .calls
+            .recent
+            .iter()
+            .filter(|c| c.missed)
+            .map(|c| c.call)
+            .collect();
+
         let Some(base) = self.baseline.take() else {
             self.baseline = Some(Baseline {
                 unread: now_unread,
                 events_seen: now_events,
+                ringing,
+                missed,
             });
             return Vec::new();
         };
@@ -145,6 +165,19 @@ impl NotificationEngine {
                     }
                     self.last_notified_ms.insert(c.id, now_ms);
                     out.push(self.message_notification(c));
+                }
+            }
+            // An attached window shows the call itself.
+            if !watched {
+                for c in &s.calls.live {
+                    if ringing.contains(&c.call) && !base.ringing.contains(&c.call) {
+                        out.push(self.call_notification("Incoming call", &c.peer_name, true));
+                    }
+                }
+                for c in &s.calls.recent {
+                    if missed.contains(&c.call) && !base.missed.contains(&c.call) {
+                        out.push(self.call_notification("Missed call", &c.peer_name, false));
+                    }
                 }
             }
             for e in s.security_events.events() {
@@ -173,8 +206,22 @@ impl NotificationEngine {
         self.baseline = Some(Baseline {
             unread: now_unread,
             events_seen: now_events,
+            ringing,
+            missed,
         });
         out
+    }
+
+    /// The caller is named only if previews were asked for.
+    fn call_notification(&self, what: &str, peer: &str, urgent: bool) -> Notification {
+        Notification {
+            title: match self.policy.detail {
+                Detail::Private => "Siar".into(),
+                Detail::Preview => peer.chars().take(60).collect(),
+            },
+            body: what.into(),
+            urgent,
+        }
     }
 
     fn message_notification(&self, c: &siar_ui_state::ConversationSummary) -> Notification {
@@ -249,6 +296,31 @@ mod tests {
             kind: ConversationKind::Direct,
         });
         id
+    }
+
+    #[test]
+    fn a_ringing_call_notifies_once_without_naming_the_caller() {
+        let mut s = Slices::default();
+        let mut e = engine();
+        assert!(e.observe(&s, 0, 0).is_empty());
+        s.calls.live.push(siar_ui_state::CallSummary {
+            call: [7; 16],
+            peer: siar_domain::AccountId::new(),
+            peer_name: "Alice".into(),
+            phase: CallPhase::Ringing,
+            incoming: true,
+            muted: false,
+            remote_muted: false,
+            video_call: false,
+            camera_on: false,
+            remote_camera_on: false,
+            connected_at_millis: None,
+        });
+        let first = e.observe(&s, 0, 1);
+        assert_eq!(first.len(), 1);
+        assert!(first[0].urgent);
+        assert_eq!((first[0].title.as_str(), first[0].body.as_str()), ("Siar", "Incoming call"));
+        assert!(e.observe(&s, 0, 2).is_empty(), "still the same ring");
     }
 
     fn engine() -> NotificationEngine {

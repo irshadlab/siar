@@ -56,7 +56,14 @@ pub struct UiOptions {
     pub on_settings_changed: SettingsSink,
     /// Restart the background service (the "Restart now" button).
     pub restart_service: RestartHandler,
+    /// Back up to, or restore from, a folder.
+    pub backup: BackupHandler,
 }
+
+/// `(restore, folder, done)`; `done` takes the message to show.
+pub type BackupHandler = std::sync::Arc<
+    dyn Fn(bool, String, Box<dyn FnOnce(Result<String, String>) + Send>) + Send + Sync,
+>;
 
 impl UiOptions {
     /// Accepts any non-empty ticket and discards settings. For tests.
@@ -71,6 +78,7 @@ impl UiOptions {
                 }
             }),
             on_settings_changed: Arc::new(|_| {}),
+            backup: std::sync::Arc::new(|_, _, done| done(Err("Not available here.".into()))),
             restart_service: Arc::new(|done| done(Ok(()))),
         }
     }
@@ -105,6 +113,7 @@ impl SiarUi {
             options.validate_ticket,
             options.on_settings_changed,
             options.restart_service,
+            options.backup,
         );
         bridge::install(&window, &hub);
         Self { window, hub }

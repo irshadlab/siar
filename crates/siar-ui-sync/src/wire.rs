@@ -173,6 +173,8 @@ pub struct TimelineDto {
     pub has_more: bool,
     pub paging: PagingDto,
     pub sendable: bool,
+    /// (message, theirs, mine)
+    pub reactions: Vec<(siar_domain::MessageId, Option<u8>, Option<u8>)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

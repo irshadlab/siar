@@ -8,7 +8,7 @@
 //    siar-messaging / siar-transport — the crate doesn't even depend on
 //    them, so that boundary is enforced by the compiler, not by review.
 
-export enum Page { chats, contacts, groups, security, connect, settings }
+export enum Page { chats, contacts, groups, security, connect, settings, calls, emergency }
 export enum SecurityTab { events, devices }
 export enum NoticeKind { info, success, warning, error }
 
@@ -41,6 +41,31 @@ export struct MessageRow {
     preview-error: string,
     preview-width: length,
     preview-height: length,
+    // kind 3 (voice): 0 = idle, 1 = loading, 2 = playing
+    voice-state: int,
+    // An incoming or sent emergency alert.
+    alert: bool,
+}
+
+export struct SearchRow {
+    conversation: string,
+    name: string,
+    snippet: string,
+}
+
+export struct CallRow {
+    account: string,
+    name: string,
+    initial: string,
+    hue: int,
+    detail: string,
+    missed: bool,
+}
+
+export struct MemberRow {
+    account: string,
+    name: string,
+    is-me: bool,
 }
 
 // verification: 0 = not verified, 1 = verified, 2 = key changed since verified
@@ -225,6 +250,52 @@ export global AppState {
     callback settings-changed();
     callback load-attachment(string);
     // Message info (per-device delivery): the id is a message the user tapped the status of.
+    // ---- calls ----------------------------------------------------------
+    in property <bool> calls-available;
+    in property <bool> has-call;
+    in property <string> call-id;
+    in property <string> call-name;
+    in property <string> call-status;
+    in property <bool> call-incoming;
+    in property <bool> call-video;
+    in property <bool> call-muted;
+    in property <bool> call-camera;
+    in property <bool> call-remote-camera;
+    in property <image> call-frame;
+    in property <[CallRow]> call-log;
+    // Empty unless the open chat is with a saved contact.
+    in property <string> chat-call-account;
+    callback start-call(string, bool);          // account, with video
+    callback accept-call(string);
+    callback end-call(string);
+    callback mute-call(string, bool);
+    callback camera-call(string, bool);
+    callback tick-call();
+    // ---- voice messages --------------------------------------------------
+    in property <bool> recording;
+    in property <string> recording-time;
+    callback play-voice(string);
+    callback stop-voice();
+    callback start-recording();
+    callback finish-recording(bool);            // true = send
+    // ---- group members ---------------------------------------------------
+    in property <[MemberRow]> members;
+    callback remove-member(string, string);     // group, account
+    // ---- emergency -------------------------------------------------------
+    callback send-emergency(int, string, string, string) -> bool;  // kind, note, lat, lon
+    // ---- message search --------------------------------------------------
+    in property <[SearchRow]> search-hits;
+    in property <string> search-status;
+    // Show only attachments in the open chat.
+    in-out property <bool> media-only;
+    callback toggle-media();
+    // Your own camera, while it is on.
+    in property <bool> call-has-preview;
+    in property <image> call-preview;
+    // ---- backup ----------------------------------------------------------
+    in property <bool> backup-busy;
+    in property <string> backup-status;
+    callback run-backup(bool, string);          // restore?, folder
     callback show-message-info(string);
     callback hide-message-info();
     in property <string> info-message-id;

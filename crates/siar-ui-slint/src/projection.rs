@@ -240,12 +240,41 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
                     status_label: status_label.into(),
                     ..Default::default()
                 };
+                let (theirs, mine) = timeline.reactions(e.message_id);
+                let shown = |k: Option<u8>| {
+                    k.and_then(|k| siar_domain::REACTIONS.get(usize::from(k)))
+                        .copied()
+                };
+                row.my_reaction = mine.map_or(-1, i32::from);
+                row.reactions = [shown(theirs), shown(mine)]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .into();
                 match &e.content {
                     MessageContent::Text(t) => {
                         row.kind = 0;
                         row.text = t.as_str().into();
                         row.alert = t.as_str().starts_with("🆘 ");
                     }
+                    MessageContent::Reply { to, text } => {
+                        row.kind = 0;
+                        row.text = text.as_str().into();
+                        row.quote = timeline
+                            .visible()
+                            .find(|o| o.message_id == *to)
+                            .map_or_else(
+                                || "an earlier message".to_owned(),
+                                |o| match o.content.text() {
+                                    Some(t) => t.as_str().chars().take(80).collect(),
+                                    None => "an attachment".to_owned(),
+                                },
+                            )
+                            .into();
+                    }
+                    // Timelines absorb these; one never becomes a row.
+                    MessageContent::Reaction { .. } => continue,
                     MessageContent::Attachment(r) => {
                         let is_image = matches!(
                             r.media_type,
@@ -336,6 +365,7 @@ fn project(s: &mut Slices, m: &Models, app: &AppState<'_>) {
     // Only on a change of chat: otherwise typing would be overwritten.
     if m.draft_of.replace(s.selected) != s.selected {
         app.set_media_only(false);
+        app.set_replying_to(Default::default());
         app.set_composer_draft(s.composer.draft().into());
     }
 

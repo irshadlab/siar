@@ -139,6 +139,9 @@ pub enum WireCommand {
         conversation: ConversationId,
         member: AccountId,
     },
+    SearchMessages {
+        query: String,
+    },
     SendEmergencyAlert {
         /// Index into `EMERGENCY_KINDS`.
         kind: u8,
@@ -318,6 +321,9 @@ impl TryFrom<&AppCommand> for WireCommand {
             } => Self::RemoveGroupMember {
                 conversation: *conversation,
                 member: *member,
+            },
+            A::SearchMessages { query } => Self::SearchMessages {
+                query: query.clone(),
             },
             A::SendEmergencyAlert {
                 kind,
@@ -548,6 +554,10 @@ impl WireCommand {
             } => AppCommand::RemoveGroupMember {
                 conversation,
                 member,
+            },
+            Self::SearchMessages { query } => AppCommand::SearchMessages {
+                // No real query is this long.
+                query: query.chars().take(256).collect(),
             },
             Self::SendEmergencyAlert {
                 kind,

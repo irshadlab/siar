@@ -110,6 +110,10 @@ pub enum AppCommand {
         new_member: AccountId,
         input: AddMemberInput,
     },
+    /// Search message text; an empty query clears the results.
+    SearchMessages {
+        query: String,
+    },
     /// Alert every saved contact.
     SendEmergencyAlert {
         kind: EmergencyKind,

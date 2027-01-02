@@ -40,6 +40,7 @@ pub(crate) struct HubInner {
     pub(crate) validate_ticket: TicketValidator,
     pub(crate) on_settings_changed: SettingsSink,
     pub(crate) restart_service: RestartHandler,
+    pub(crate) backup: crate::BackupHandler,
     /// No window behind this hub (tests, headless tools): state and the
     /// command channel work, redraw scheduling is skipped.
     detached: bool,
@@ -55,6 +56,7 @@ impl UiHub {
         validate_ticket: TicketValidator,
         on_settings_changed: SettingsSink,
         restart_service: RestartHandler,
+        backup: crate::BackupHandler,
         detached: bool,
     ) -> Self {
         let inner = Arc::new(HubInner {
@@ -64,6 +66,7 @@ impl UiHub {
             validate_ticket,
             on_settings_changed,
             restart_service,
+            backup,
             detached,
         });
         if !detached {
@@ -84,6 +87,7 @@ impl UiHub {
         validate_ticket: TicketValidator,
         on_settings_changed: SettingsSink,
         restart_service: RestartHandler,
+        backup: crate::BackupHandler,
     ) -> Self {
         Self::build(
             window,
@@ -91,6 +95,7 @@ impl UiHub {
             validate_ticket,
             on_settings_changed,
             restart_service,
+            backup,
             false,
         )
     }
@@ -105,6 +110,7 @@ impl UiHub {
             Arc::new(|_| Ok(())),
             Arc::new(|_| {}),
             Arc::new(|done| done(Err("no background service behind this hub".into()))),
+            Arc::new(|_, _, done| done(Err("no background service behind this hub".into()))),
             true,
         )
     }

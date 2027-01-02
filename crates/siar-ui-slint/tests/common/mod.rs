@@ -29,6 +29,7 @@ impl Platform for TestPlatform {
 }
 
 pub struct Harness {
+    pub backups: std::sync::Arc<std::sync::Mutex<Vec<(bool, String)>>>,
     pub ui: SiarUi,
     pub hub: UiHub,
     pub rx: mpsc::Receiver<AppCommand>,
@@ -65,12 +66,17 @@ impl Harness {
         let sink = saved.clone();
         let restarts: Arc<Mutex<Vec<RestartDone>>> = Arc::new(Mutex::new(Vec::new()));
         let restart_log = restarts.clone();
+        let backups: Arc<Mutex<Vec<(bool, String)>>> = Arc::default();
+        let backup_log = backups.clone();
         let ui = SiarUi::new(
             UiOptions {
                 settings: UiSettings::default(),
                 validate_ticket: Arc::new(validator),
                 on_settings_changed: Arc::new(move |s| sink.lock().unwrap().push(s)),
                 restart_service: Arc::new(move |done| restart_log.lock().unwrap().push(done)),
+                backup: Arc::new(move |restore, folder, _done| {
+                    backup_log.lock().unwrap().push((restore, folder));
+                }),
             },
             tx,
         )
@@ -78,6 +84,7 @@ impl Harness {
         ui.window().show().unwrap();
         let hub = ui.hub();
         Self {
+            backups,
             ui,
             hub,
             rx,
@@ -265,7 +272,7 @@ pub fn populate(hub: &UiHub) -> Sample {
             conversation_id: team,
             display_label: "Group 3f9a21bc".into(),
             member_count: 3,
-            members: Vec::new(),
+            members: vec![AccountId::new(), AccountId::new(), AccountId::new()],
             is_admin: true,
             epoch: 2,
         });

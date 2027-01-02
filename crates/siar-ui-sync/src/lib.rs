@@ -11,6 +11,7 @@
 
 pub mod apply;
 pub mod auto_restart;
+pub mod backup;
 pub mod calls;
 pub mod client;
 pub mod commands;
@@ -20,6 +21,7 @@ pub mod link;
 pub mod message_info;
 pub mod profile;
 pub mod restart;
+pub mod search;
 pub mod security;
 pub mod server;
 pub mod voice;
@@ -30,6 +32,7 @@ mod tests;
 
 pub use apply::{apply_delta, apply_snapshot, ApplyError, ClientCursor, Verdict};
 pub use auto_restart::{auto_restart_once, AutoRestart};
+pub use backup::{create_backup, restore_backup};
 pub use client::run_remote;
 pub use commands::{WireCommand, WireCommandError};
 pub use engine::{capture, SyncServer};

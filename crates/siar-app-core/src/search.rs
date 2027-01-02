@@ -4,7 +4,7 @@
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
-use siar_domain::{ConversationId, MessageContent};
+use siar_domain::ConversationId;
 use siar_ui_state::{SearchHit, SearchState, TimelineWindow};
 
 use crate::core::Core;
@@ -41,7 +41,7 @@ fn matches<'a>(
         if hits.len() >= MAX_HITS {
             return;
         }
-        let MessageContent::Text(t) = &e.content else {
+        let Some(t) = e.content.text() else {
             continue;
         };
         if let Some(snippet) = snippet(t.as_str(), needle) {

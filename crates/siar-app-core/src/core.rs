@@ -60,6 +60,7 @@ pub struct Core {
     pub(crate) my_device: siar_domain::DeviceId,
     pub(crate) audit: Option<crate::audit::Audit>,
     read_marks: Mutex<ReadMarks>,
+    pub(crate) search_generation: std::sync::atomic::AtomicU64,
     group_unread: Mutex<crate::group_unread::GroupUnread>,
     /// Where every peer files its messages TO us (see `history.rs`).
     inbound_conversation: ConversationId,
@@ -184,6 +185,7 @@ pub async fn start(boot: Bootstrapped, hub: Arc<StateHub>) -> Arc<Core> {
         local_key,
         my_device: device_id,
         audit: crate::audit::Audit::open(&data_dir),
+        search_generation: Default::default(),
         read_marks: Mutex::new(ReadMarks::load(&data_dir.join("read-marks.txt"))),
         group_unread: Mutex::new(crate::group_unread::GroupUnread::load(
             &data_dir.join("group-unread.txt"),
@@ -538,7 +540,7 @@ impl Core {
                 }
                 let peer = self
                     .hub
-                    .read(|s| s.selected)
+                    .read(|s| s.conversation_of_message(message_id))
                     .and_then(|c| self.peers().ticket(c).cloned());
                 let Some(peer) = peer else {
                     self.hub.notify(
@@ -1248,7 +1250,7 @@ impl Core {
     }
 
     /// Loads one page of stored history, newest first from `before`.
-    async fn load_history(
+    pub(crate) async fn load_history(
         self: &Arc<Self>,
         conversation: ConversationId,
         before: Option<u64>,
@@ -1641,6 +1643,7 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                 };
                 core.send_text_to(conversation, &peer, text).await;
             }
+            AppCommand::SearchMessages { query } => core.search(query),
             AppCommand::SendEmergencyAlert {
                 kind,
                 note,
@@ -2020,10 +2023,9 @@ pub async fn command_loop(core: Arc<Core>, mut commands: mpsc::Receiver<AppComma
                 message_id,
                 reference,
             } => {
-                // The attachment belongs to the conversation on screen.
                 let peer = core
                     .hub
-                    .read(|s| s.selected)
+                    .read(|s| s.conversation_of_message(message_id))
                     .and_then(|c| core.peers().ticket(c).cloned());
                 let Some(peer) = peer else {
                     core.hub.update(|s| {

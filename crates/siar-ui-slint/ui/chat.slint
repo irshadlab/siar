@@ -172,6 +172,7 @@ component StatusLine inherits HorizontalLayout {
 }
 
 component MessageItem inherits Rectangle {
+    private property <bool> picking;
     in property <MessageRow> item;
     in property <length> list-width;
     callback need-preview(string);
@@ -200,6 +201,15 @@ component MessageItem inherits Rectangle {
                 VerticalLayout {
                     padding: Theme.sp-md;
                     spacing: Theme.sp-sm;
+
+                    if root.item.quote != "": Text {
+                        text: "↩ " + root.item.quote;
+                        color: root.item.from-me ? Theme.bubble-mine-text : Theme.text-muted;
+                        font-size: Theme.ty-body-sm;
+                        font-italic: true;
+                        overflow: elide;
+                        accessible-label: "Replying to: " + root.item.quote;
+                    }
 
                     // text
                     if root.item.kind == 0: TextInput {
@@ -287,6 +297,44 @@ component MessageItem inherits Rectangle {
                             font-size: Theme.ty-body-md;
                             wrap: word-wrap;
                             vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+        if root.item.reactions != "": HorizontalLayout {
+            alignment: root.item.from-me ? end : start;
+            Text {
+                text: root.item.reactions;
+                font-size: Theme.ty-body-lg;
+                color: Theme.text-primary;
+                accessible-label: "Reactions: " + root.item.reactions;
+            }
+        }
+        if !AppState.selected-is-group: HorizontalLayout {
+            alignment: root.item.from-me ? end : start;
+            spacing: Theme.sp-xs;
+            if !root.picking: Button {
+                text: "Reply";
+                kind: "ghost";
+                clicked => {
+                    AppState.replying-to = root.item.id;
+                    AppState.replying-preview = root.item.text != "" ? root.item.text : "Attachment";
+                }
+            }
+            if !root.picking: Button {
+                text: "React";
+                kind: "ghost";
+                clicked => { root.picking = true; }
+            }
+            if root.picking: Rectangle {
+                HorizontalLayout {
+                    for emoji[index] in ["👍", "❤️", "😂", "😮", "😢", "🙏"]: Button {
+                        text: emoji;
+                        kind: root.item.my-reaction == index ? "primary" : "ghost";
+                        clicked => {
+                            AppState.react(root.item.id, index);
+                            root.picking = false;
                         }
                     }
                 }
@@ -470,6 +518,23 @@ export component ChatView inherits Rectangle {
             VerticalLayout {
                 padding: Theme.sp-md;
                 spacing: Theme.sp-sm;
+                if AppState.replying-to != "": HorizontalLayout {
+                    height: Theme.min-target;
+                    spacing: Theme.sp-sm;
+                    Text {
+                        text: "Replying to: " + AppState.replying-preview;
+                        color: Theme.text-muted;
+                        font-size: Theme.ty-body-sm;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Button {
+                        text: "Cancel reply";
+                        kind: "ghost";
+                        clicked => { AppState.replying-to = ""; }
+                    }
+                }
                 // §75: desktop records with explicit clicks, never hold.
                 if AppState.recording: HorizontalLayout {
                     height: Theme.min-target;

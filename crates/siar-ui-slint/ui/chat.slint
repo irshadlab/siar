@@ -3,7 +3,7 @@
 
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, WindowClass } from "theme.slint";
-import { AppState, ConversationRow, MessageRow } from "app_state.slint";
+import { Page, AppState, ConversationRow, MessageRow } from "app_state.slint";
 import {
     Icon, IconButton, Avatar, Badge, TextField, TextArea, EmptyState,
     RowSurface, PageTitle, Divider, Button
@@ -72,13 +72,62 @@ export component ConversationSidebar inherits Rectangle {
             label: "Search conversations";
             edited(text) => { AppState.filter-conversations(text); }
         }
+        // Message matches, under the search box (ui-ux-11).
+        if AppState.search-status != "": Text {
+            text: AppState.search-status;
+            color: Theme.text-muted;
+            font-size: Theme.ty-body-sm;
+            wrap: word-wrap;
+        }
+        if AppState.search-hits.length > 0: ListView {
+            vertical-stretch: 2;
+            for hit in AppState.search-hits: Rectangle {
+                height: 48px * Theme.ui-scale;
+                border-radius: Theme.radius-md;
+                background: touch.has-hover || focus.has-focus ? Theme.surface-base : transparent;
+                accessible-role: button;
+                accessible-label: "Message in " + hit.name + ": " + hit.snippet;
+                accessible-action-default => { AppState.open-conversation(hit.conversation); }
+                focus := FocusScope {
+                    key-pressed(event) => {
+                        if (event.text == " " || event.text == Key.Return) {
+                            AppState.open-conversation(hit.conversation);
+                            return accept;
+                        }
+                        reject
+                    }
+                }
+                touch := TouchArea { clicked => { AppState.open-conversation(hit.conversation); } }
+                VerticalLayout {
+                    padding: Theme.sp-sm;
+                    Text {
+                        text: hit.name;
+                        color: Theme.text-primary;
+                        font-size: Theme.ty-body-sm;
+                        font-weight: 700;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: hit.snippet;
+                        color: Theme.text-muted;
+                        font-size: Theme.ty-body-sm;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
         if AppState.conversations.length == 0: EmptyState {
             vertical-stretch: 1;
             icon: @image-url("icons/chat.svg");
             title: AppState.conversation-filter == "" ? "No conversations yet" : "No matches";
             body: AppState.conversation-filter == ""
-                ? "Pair with someone in Connect, or pick a saved contact, to start an end-to-end encrypted chat."
+                ? "1. Open Connect and swap tickets with someone.\n2. Compare safety numbers to verify them.\n3. Back up in Settings, so losing this computer doesn’t lose your messages."
                 : "Nothing matches that search.";
+        }
+        if AppState.conversations.length == 0 && AppState.conversation-filter == "": Button {
+            text: "Open Connect";
+            kind: "primary";
+            clicked => { AppState.page = Page.connect; }
         }
         if AppState.conversations.length > 0: ListView {
             vertical-stretch: 1;
@@ -145,8 +194,8 @@ component MessageItem inherits Rectangle {
                 max-width: root.max-bubble;
                 border-radius: Theme.radius-md;
                 background: root.item.from-me ? Theme.bubble-mine : Theme.bubble-theirs;
-                border-width: root.item.from-me ? 0px : 1px;
-                border-color: Theme.border-subtle;
+                border-width: root.item.alert ? 3px : root.item.from-me ? 0px : 1px;
+                border-color: root.item.alert ? Theme.status-emergency : Theme.border-subtle;
 
                 VerticalLayout {
                     padding: Theme.sp-md;
@@ -198,7 +247,33 @@ component MessageItem inherits Rectangle {
                         }
                     }
 
-                    // non-image attachment: honest placeholder, no preview
+                        // voice message
+                    if root.item.kind == 3: HorizontalLayout {
+                        spacing: Theme.sp-sm;
+                        IconButton {
+                            icon: root.item.voice-state == 0 ? @image-url("icons/play.svg") : @image-url("icons/stop.svg");
+                            label: root.item.voice-state == 0 ? "Play voice message" : "Stop";
+                            tint: root.item.from-me ? Theme.bubble-mine-text : Theme.text-primary;
+                            // Your own recordings can't be fetched back from the other side.
+                            enabled: !root.item.from-me && AppState.calls-available;
+                            clicked => {
+                                if (root.item.voice-state == 0) {
+                                    AppState.play-voice(root.item.id);
+                                } else {
+                                    AppState.stop-voice();
+                                }
+                            }
+                        }
+                        Text {
+                            text: root.item.voice-state == 1 ? "Loading…"
+                                : root.item.voice-state == 2 ? "Playing voice message" : root.item.attachment-label;
+                            color: root.item.from-me ? Theme.bubble-mine-text : Theme.text-primary;
+                            font-size: Theme.ty-body-md;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                // non-image attachment: honest placeholder, no preview
                     if root.item.kind == 2: HorizontalLayout {
                         spacing: Theme.sp-sm;
                         Icon {
@@ -275,6 +350,28 @@ export component ChatView inherits Rectangle {
                         color: Theme.text-muted;
                         font-size: Theme.ty-body-sm;
                     }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                IconButton {
+                    icon: @image-url("icons/paperclip.svg");
+                    label: AppState.media-only ? "Show all messages" : "Show only attachments";
+                    selected: AppState.media-only;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { AppState.toggle-media(); }
+                }
+                if AppState.chat-call-account != "": IconButton {
+                    icon: @image-url("icons/call.svg");
+                    label: "Voice call";
+                    enabled: !AppState.has-call;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { AppState.start-call(AppState.chat-call-account, false); }
+                }
+                if AppState.chat-call-account != "": IconButton {
+                    icon: @image-url("icons/video.svg");
+                    label: "Video call";
+                    enabled: !AppState.has-call;
+                    y: (parent.height - self.height) / 2;
+                    clicked => { AppState.start-call(AppState.chat-call-account, true); }
                 }
             }
         }
@@ -372,9 +469,44 @@ export component ChatView inherits Rectangle {
             background: Theme.surface-raised;
             VerticalLayout {
                 padding: Theme.sp-md;
+                spacing: Theme.sp-sm;
+                // §75: desktop records with explicit clicks, never hold.
+                if AppState.recording: HorizontalLayout {
+                    height: Theme.min-target;
+                    spacing: Theme.sp-sm;
+                    Text {
+                        text: "● Recording " + AppState.recording-time;
+                        color: Theme.status-error;
+                        font-size: Theme.ty-body-md;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: "Discard";
+                        clicked => { AppState.finish-recording(false); }
+                    }
+                    Button {
+                        text: "Send recording";
+                        kind: "primary";
+                        clicked => { AppState.finish-recording(true); }
+                    }
+                }
                 HorizontalLayout {
                     spacing: Theme.sp-sm;
                     alignment: stretch;
+                    if !AppState.selected-is-group && AppState.calls-available: Rectangle {
+                        width: Theme.min-target;
+                        VerticalLayout {
+                            alignment: end;
+                            IconButton {
+                                icon: @image-url("icons/mic.svg");
+                                label: "Record a voice message";
+                                enabled: AppState.can-send && !AppState.recording && !AppState.has-call;
+                                clicked => { AppState.start-recording(); }
+                            }
+                        }
+                    }
                     composer := TextArea {
                         horizontal-stretch: 1;
                         text <=> AppState.composer-draft;

@@ -1,0 +1,101 @@
+// Emergency (ui-ux-17): deliberate activation (§8), a cancellable countdown
+// (§12), and location off unless the person adds it this time (§47-48).
+
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { AppState } from "app_state.slint";
+import { Button, TextField, PageTitle } from "components.slint";
+
+export component EmergencyPage inherits Rectangle {
+    background: Theme.surface-base;
+
+    private property <[string]> kinds: [
+        "SOS, I need help", "I am safe", "Medical help", "Trapped", "Food",
+        "Water", "Shelter", "Evacuate", "Hazard",
+    ];
+    private property <int> kind: 0;
+    private property <int> countdown: 0;
+
+    Timer {
+        interval: 1s;
+        running: root.countdown > 0;
+        triggered => {
+            root.countdown -= 1;
+            if (root.countdown == 0) {
+                if (AppState.send-emergency(root.kind, note.text, latitude.text, longitude.text)) {
+                    note.clear-text();
+                    latitude.clear-text();
+                    longitude.clear-text();
+                }
+            }
+        }
+    }
+
+    ScrollView {
+        VerticalLayout {
+            padding: Theme.sp-lg;
+            spacing: Theme.sp-md;
+            alignment: start;
+            PageTitle { text: "Emergency"; }
+            Text {
+                text: "Sends a marked message to your saved contacts only. It is not a call to emergency services. If you are in danger, contact them directly.";
+                color: Theme.text-primary;
+                font-size: Theme.ty-body-md;
+                wrap: word-wrap;
+            }
+            for group in [0, 3, 6]: HorizontalLayout {
+                spacing: Theme.sp-sm;
+                for offset in [0, 1, 2]: Button {
+                    horizontal-stretch: 1;
+                    text: (root.kind == group + offset ? "✓ " : "") + root.kinds[group + offset];
+                    kind: root.kind == group + offset ? "primary" : "secondary";
+                    enabled: root.countdown == 0;
+                    clicked => { root.kind = group + offset; }
+                }
+            }
+            note := TextField {
+                label: "Note";
+                placeholder: "Note (optional, up to 280 bytes)";
+                enabled: root.countdown == 0;
+            }
+            Text {
+                text: "Location is not shared unless you type it here.";
+                color: Theme.text-muted;
+                font-size: Theme.ty-body-sm;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                spacing: Theme.sp-sm;
+                latitude := TextField { label: "Latitude"; placeholder: "Latitude"; enabled: root.countdown == 0; }
+                longitude := TextField { label: "Longitude"; placeholder: "Longitude"; enabled: root.countdown == 0; }
+            }
+            if root.countdown == 0: Button {
+                text: "Send “" + root.kinds[root.kind] + "”";
+                kind: "destructive";
+                enabled: AppState.contacts.length > 0;
+                clicked => { root.countdown = 5; }
+            }
+            if root.countdown > 0: VerticalLayout {
+                spacing: Theme.sp-sm;
+                Text {
+                    text: "Sending in " + root.countdown + "…  Leaving this page also cancels.";
+                    color: Theme.status-emergency;
+                    font-size: Theme.ty-title-md;
+                    font-weight: 700;
+                    wrap: word-wrap;
+                }
+                Button {
+                    text: "Cancel";
+                    kind: "primary";
+                    clicked => { root.countdown = 0; }
+                }
+            }
+            if AppState.contacts.length == 0: Text {
+                text: "Save a contact first, so there is someone to receive it.";
+                color: Theme.status-warning;
+                font-size: Theme.ty-body-md;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

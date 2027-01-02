@@ -21,6 +21,7 @@ mod peers;
 pub use peers::conversation_for;
 mod audit;
 mod emergency;
+pub mod group_history;
 mod group_unread;
 pub mod power_gate;
 mod read_marks;

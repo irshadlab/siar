@@ -308,7 +308,11 @@ fn apply_update(s: &mut Slices, u: &SectionUpdate) {
                 })
                 .collect();
             s.timelines
-                .insert(c, TimelineState::from_snapshot(entries, d.has_more));
+                .insert(c, {
+                    let mut t = TimelineState::from_snapshot(entries, d.has_more);
+                    t.set_reactions(&d.reactions);
+                    t
+                });
             s.history.insert(
                 c,
                 HistoryPaging {

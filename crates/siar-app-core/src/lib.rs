@@ -24,6 +24,7 @@ mod emergency;
 mod group_unread;
 pub mod power_gate;
 mod read_marks;
+mod search;
 mod security_log;
 mod verification;
 

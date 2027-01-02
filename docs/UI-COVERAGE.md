@@ -6,13 +6,13 @@ Only selected sections of parts 06, 07, 09 and 17 were read closely.
 | Part | Area | State |
 |---|---|---|
 | 02 | Desktop shell | Rail and pages in Slint (the spec is written for Dioxus) |
-| 04, 05 | Chat list, timeline | Present. No reply or reactions (no backend) |
+| 04, 05 | Chat list, timeline | Present. Replies and reactions in direct chats (both ends need this version). No typing or presence yet |
 | 06 | Composer, voice, drafts | Send, attach, voice record/play, per-chat drafts (kept until the window closes) |
 | 07 | Calls | History, call panel, remote video, self-view. No device picker |
 | 08 | Contacts, verification | Present |
 | 09 | Groups | Create, add, member list, remove |
 | 10 | Files, gallery | Per-chat attachments filter over loaded messages. No thumbnail grid or transfer list |
-| 11 | Search | Chat names and message text (newest matches; group messages only from this session) |
+| 11 | Search | Chat names and message text (newest matches; groups: the newest 500 stored messages) |
 | 12 | Pairing, linking | Present. No camera QR scan |
 | 13 | Notifications | Messages, security, incoming and missed calls. No actions on the notification |
 | 14 | Typing, presence | Not built (no backend) |

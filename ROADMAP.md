@@ -144,7 +144,7 @@ Full completed detail lives in [`ui-ux-02-desktop-dioxus-app-shell-navigation-wi
   - Global Search (`ui-ux-11`): Search interface pending Part 32 indexing engine.
 - **MLS Group Chat Limitations**:
   - No message history reload after restart (MLS forward secrecy deletes past decryption keys; requires encrypted plaintext-at-rest store).
-  - ~~Group unread counts lost on restart~~ — saved to `group-unread.txt`. Group message history itself is still not restored, so a badge can outlive the messages it counts.
+  - ~~Group unread counts lost on restart~~ — saved to `group-unread.txt`. Group messages are restored too (newest 500 per group, sealed with a device-derived key).
   - ~~Member removal action~~ — wired (`AppCommand::RemoveGroupMember`, `GroupSummary::members`); the button itself is still to be drawn.
 - **Window ⇄ Daemon Controls**:
   - ~~No in-app "Restart Now" button~~ — added (banner + Devices card; `siar-ui-sync::restart_daemon`). Verified headlessly; the live shutdown→respawn path still needs a manual run, and Windows/macOS are untested.

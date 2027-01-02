@@ -45,6 +45,12 @@ export struct MessageRow {
     voice-state: int,
     // An incoming or sent emergency alert.
     alert: bool,
+    // "" when this isn't a reply.
+    quote: string,
+    // Their reaction and yours, ready to show.
+    reactions: string,
+    // Your current reaction as an index, or -1.
+    my-reaction: int,
 }
 
 export struct SearchRow {
@@ -222,6 +228,10 @@ export global AppState {
     // the host persists them when this fires.
     // ---- UI → Rust --------------------------------------------------------
     callback send-message(string);
+    // Direct chats: replying and reacting (ui-ux-05).
+    in-out property <string> replying-to;      // message id, "" = not replying
+    in-out property <string> replying-preview;
+    callback react(string, int);              // id, reaction; repeating it removes it
     callback open-conversation(string);
     callback load-earlier();
     callback filter-conversations(string);

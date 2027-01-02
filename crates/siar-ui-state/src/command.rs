@@ -114,6 +114,18 @@ pub enum AppCommand {
     SearchMessages {
         query: String,
     },
+    SendReply {
+        conversation: ConversationId,
+        to: MessageId,
+        text: MessageText,
+    },
+    /// Direct chats only: groups don't record who sent what.
+    React {
+        conversation: ConversationId,
+        target: MessageId,
+        kind: u8,
+        remove: bool,
+    },
     /// Alert every saved contact.
     SendEmergencyAlert {
         kind: EmergencyKind,

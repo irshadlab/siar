@@ -179,6 +179,74 @@ pub fn coarse_last_active(now_millis: u64, last: Option<u64>) -> String {
     }
 }
 
+/// Call ids travel through Slint as hex.
+pub(crate) fn call_key(key: &[u8; 16]) -> String {
+    format!("{:032x}", u128::from_be_bytes(*key))
+}
+
+pub(crate) fn parse_call_key(s: &str) -> Option<[u8; 16]> {
+    (s.len() == 32)
+        .then(|| u128::from_str_radix(s, 16).ok())
+        .flatten()
+        .map(u128::to_be_bytes)
+}
+
+pub(crate) fn clock(seconds: u64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+pub(crate) fn short_account(id: &str) -> String {
+    format!("Account {}", id.chars().take(8).collect::<String>())
+}
+
+pub(crate) fn call_status(c: &siar_ui_state::CallSummary, now_millis: u64) -> String {
+    use siar_ui_state::CallPhase as P;
+    let kind = if c.video_call { "video" } else { "voice" };
+    let mut status = match c.phase {
+        P::Ringing => format!("Incoming {kind} call"),
+        P::Calling => "Calling…".to_owned(),
+        P::Connecting => "Connecting…".to_owned(),
+        P::Active => c.connected_at_millis.map_or_else(
+            || "Connected".to_owned(),
+            |at| clock(now_millis.saturating_sub(at) / 1000),
+        ),
+        P::Reconnecting => "Reconnecting…".to_owned(),
+        P::OnHold => "On hold".to_owned(),
+        P::Ending => "Ending…".to_owned(),
+    };
+    if c.remote_muted {
+        status.push_str(" · their microphone is muted");
+    }
+    status
+}
+
+pub(crate) fn call_log_detail(c: &siar_ui_state::CallLogEntry, now_millis: u64) -> String {
+    let what = if c.missed {
+        "Missed"
+    } else if c.incoming {
+        "Incoming"
+    } else {
+        "Outgoing"
+    };
+    let minutes = now_millis.saturating_sub(c.ended_at_millis) / 60_000;
+    let ago = match minutes {
+        0 => "just now".to_owned(),
+        1..=59 => format!("{minutes} min ago"),
+        60..=1439 => format!("{} h ago", minutes / 60),
+        _ => format!("{} d ago", minutes / 1440),
+    };
+    if c.duration_millis > 0 {
+        format!("{what}, {}, {ago}", clock(c.duration_millis / 1000))
+    } else {
+        format!("{what}, {ago}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

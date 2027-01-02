@@ -2359,7 +2359,14 @@ mod calls {
             siar_ui_model::video_frames::read(&path).is_some_and(|f| f.i420[0] > 150)
         })
         .await;
+        let own =
+            std::path::PathBuf::from(b.hub.read(|s| s.calls.local_frames_path.clone().unwrap()));
+        wait_until("B sees itself", || {
+            siar_ui_model::video_frames::read(&own).is_some()
+        })
+        .await;
         a.tx.send(AppCommand::EndCall { call }).await.unwrap();
+        wait_until("preview cleared", || !own.exists()).await;
         wait_until("picture cleared", || !path.exists()).await;
         a.core.shutdown_transport().await;
         b.core.shutdown_transport().await;
@@ -2545,4 +2552,38 @@ async fn an_emergency_alert_reaches_a_saved_contact() {
         })
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "needs loopback networking"]
+async fn search_finds_a_message_in_chat_history() {
+    let tmp = std::env::temp_dir().join(format!("siar-e2e-search-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    let a = start_node(&tmp.join("a")).await;
+    let b = start_node(&tmp.join("b")).await;
+    save_contact(&a, &b, "B").await;
+    save_contact(&b, &a, "A").await;
+    a.tx.send(AppCommand::SendEmergencyAlert {
+        kind: siar_ui_state::EmergencyKind::Water,
+        note: "blue Bridge".into(),
+        location: None,
+    })
+    .await
+    .unwrap();
+    wait_until("arrived", || {
+        b.hub
+            .read(|s| s.timelines.values().any(|t| t.visible().count() > 0))
+    })
+    .await;
+    a.tx.send(AppCommand::SearchMessages {
+        query: "bridge".into(),
+    })
+    .await
+    .unwrap();
+    wait_until("found", || {
+        a.hub
+            .read(|s| !s.search.searching && s.search.hits.iter().any(|h| h.from_me))
+    })
+    .await;
+    assert_eq!(a.hub.read(|s| s.search.hits.len()), 1);
 }

@@ -55,4 +55,8 @@ pub struct CallsState {
     pub recent: Vec<CallLogEntry>,
     /// Where the latest remote frame is; read with `video_frames::read`.
     pub remote_frames_path: Option<String>,
+    /// Your own camera’s latest frame, while it is on.
+    pub local_frames_path: Option<String>,
+    /// Direct chats whose peer is a saved contact, and who to ring for each.
+    pub callable: Vec<(siar_domain::ConversationId, AccountId)>,
 }

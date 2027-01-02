@@ -497,19 +497,27 @@ impl MessageService {
         peer: &PeerTicket,
         text: MessageText,
     ) -> Result<MessageId, MessageServiceError> {
+        self.send_content(conversation, peer, MessageContent::Text(text))
+            .await
+    }
+
+    /// Persist, queue and send any message content: text, reply or reaction.
+    pub async fn send_content(
+        &self,
+        conversation: ConversationId,
+        peer: &PeerTicket,
+        content: MessageContent,
+    ) -> Result<MessageId, MessageServiceError> {
         if self
             .pairwise
             .as_ref()
             .is_some_and(|p| p.has_session(conversation))
         {
-            return self
-                .send_pairwise(conversation, peer, MessageContent::Text(text))
-                .await;
+            return self.send_pairwise(conversation, peer, content).await;
         }
         let message_id = MessageId::new();
         let now = now_millis();
 
-        let content = MessageContent::Text(text);
         let plaintext = postcard::to_allocvec(&content).expect("MessageContent always serializes");
 
         let session = self.session_for(peer);

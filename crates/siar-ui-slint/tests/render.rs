@@ -196,3 +196,70 @@ fn the_restart_button_is_drawn_in_the_banner_and_changes_while_restarting() {
         "the button must look different while restarting"
     );
 }
+
+#[test]
+fn calls_voice_and_emergency_screens_render() {
+    use siar_ui_state::{CallLogEntry, CallPhase, CallSummary, VoiceRecording};
+    let h = Harness::new(1180, 760);
+    let s = populate(&h.hub);
+    h.ui.window().global::<Theme>().set_mode(ThemeMode::Light);
+    let peer = siar_domain::AccountId::new();
+    h.hub.update(|st| {
+        st.calls.available = true;
+        st.calls.recent = vec![CallLogEntry {
+            call: [1; 16],
+            peer,
+            peer_name: "Alice".into(),
+            incoming: true,
+            missed: true,
+            ended_at_millis: 0,
+            duration_millis: 0,
+        }];
+        let open = st.selected.expect("sample selects a chat");
+        st.calls.callable = vec![(open, peer)];
+        st.voice.recording = Some(VoiceRecording {
+            conversation: open,
+            elapsed_millis: 7_000,
+        });
+    });
+    let _ = &s;
+    h.flush();
+    assert_drawn(&h.shot("chat-recording"));
+    assert!(h.app().get_recording());
+    assert_eq!(h.app().get_recording_time().as_str(), "0:07");
+
+    assert_eq!(slint::Model::row_count(&h.app().get_call_log()), 1);
+    h.app().set_page(Page::Calls);
+    assert_drawn(&h.shot("calls"));
+    h.app().set_page(Page::Emergency);
+    assert_drawn(&h.shot("emergency"));
+
+    h.hub.update(|st| {
+        st.calls.live = vec![CallSummary {
+            call: [0xAB; 16],
+            peer,
+            peer_name: "Alice".into(),
+            phase: CallPhase::Ringing,
+            incoming: true,
+            muted: false,
+            remote_muted: false,
+            video_call: true,
+            camera_on: false,
+            remote_camera_on: false,
+            connected_at_millis: None,
+        }];
+    });
+    h.flush();
+    assert!(h.app().get_call_incoming());
+    assert_drawn(&h.shot("incoming-call"));
+
+    h.hub.update(|st| {
+        st.calls.live.clear();
+        let group = st.groups.ordered().first().map(|g| g.conversation_id);
+        st.selected_group = group;
+    });
+    h.app().set_page(Page::Groups);
+    h.flush();
+    assert_eq!(slint::Model::row_count(&h.app().get_members()), 3);
+    assert_drawn(&h.shot("group-members"));
+}
